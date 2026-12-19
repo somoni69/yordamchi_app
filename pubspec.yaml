@@ -1,0 +1,56 @@
+name: yordamchi
+description: "Ердамчй.тч — продукты по списку (Душанбе). Приложение покупателя."
+publish_to: 'none'
+version: 1.1.0+3
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  audioplayers: ^6.8.1
+  cached_network_image: ^4.1.1
+  dio: ^5.11.1
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  flutter_secure_storage: ^11.2.0
+  flutter_svg: ^2.5.1
+  geolocator: ^14.2.0
+  go_router: ^18.2.0
+  image_picker: ^1.2.4
+  intl: ^0.20.3
+  lucide_icons_flutter: ^4.0.5
+  material_ui: ^1.1.0
+  path_provider: ^2.1.6
+  record: ^7.2.0
+  shared_preferences: ^2.5.6
+  socket_io_client: ^3.1.6
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/i18n/
+    - assets/icons/3d/
+  # Inter 4.1 (rsms/inter, SIL OFL 1.1 — assets/fonts/OFL.txt), встроен в приложение:
+  # без загрузки из сети, полная таджикская кириллица.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

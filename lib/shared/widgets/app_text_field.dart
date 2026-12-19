@@ -1,0 +1,151 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format/format.dart';
+import '../../core/theme/app_theme.dart';
+
+/// Поле ввода: подпись сверху (14/500 ink2, отступ 6), подсказка/ошибка снизу (13).
+/// h48, радиус 14, рамка lineStrong; фокус — лапис; ошибка — гранат. [multiline] — textarea от 96px.
+class AppTextField extends StatelessWidget {
+  const AppTextField({
+    super.key,
+    this.controller,
+    this.label,
+    this.placeholder,
+    this.hint,
+    this.error,
+    this.multiline = false,
+    this.minLines,
+    this.maxLines,
+    this.maxLength,
+    this.keyboardType,
+    this.textInputAction,
+    this.inputFormatters,
+    this.onChanged,
+    this.onSubmitted,
+    this.focusNode,
+    this.autofocus = false,
+    this.enabled = true,
+    this.readOnly = false,
+    this.obscureText = false,
+    this.autofillHints,
+    this.textCapitalization = TextCapitalization.none,
+    this.textAlign = TextAlign.start,
+    this.style,
+    this.prefix,
+    this.suffix,
+    this.initialValue,
+  });
+
+  final TextEditingController? controller;
+  final String? label;
+
+  /// Плейсхолдер внутри поля.
+  final String? placeholder;
+
+  /// Подсказка под полем (скрывается при ошибке).
+  final String? hint;
+  final String? error;
+  final bool multiline;
+  final int? minLines;
+  final int? maxLines;
+  final int? maxLength;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final bool enabled;
+  final bool readOnly;
+  final bool obscureText;
+  final Iterable<String>? autofillHints;
+  final TextCapitalization textCapitalization;
+  final TextAlign textAlign;
+  final TextStyle? style;
+  final Widget? prefix;
+  final Widget? suffix;
+
+  /// Начальное значение, если нет [controller].
+  final String? initialValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasError = error != null && error!.isNotEmpty;
+    final field = TextFormField(
+      controller: controller,
+      initialValue: controller == null ? initialValue : null,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      enabled: enabled,
+      readOnly: readOnly,
+      obscureText: obscureText,
+      autofillHints: autofillHints,
+      textCapitalization: multiline && textCapitalization == TextCapitalization.none ? TextCapitalization.sentences : textCapitalization,
+      textAlign: textAlign,
+      keyboardType: keyboardType ?? (multiline ? TextInputType.multiline : TextInputType.text),
+      textInputAction: textInputAction ?? (multiline ? TextInputAction.newline : TextInputAction.done),
+      inputFormatters: inputFormatters,
+      maxLength: maxLength,
+      minLines: multiline ? (minLines ?? 4) : 1,
+      maxLines: multiline ? (maxLines ?? 10) : 1,
+      onChanged: onChanged,
+      onFieldSubmitted: onSubmitted,
+      style: style ?? AppText.input,
+      cursorColor: AppColors.lapis,
+      decoration: InputDecoration(
+        hintText: placeholder,
+        counterText: '',
+        prefixIcon: prefix,
+        suffixIcon: suffix,
+        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: multiline ? 12 : 14),
+        constraints: BoxConstraints(minHeight: multiline ? 96 : 48),
+        enabledBorder: hasError
+            ? OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.input),
+                borderSide: const BorderSide(color: AppColors.pomegranate),
+              )
+            : null,
+        focusedBorder: hasError
+            ? OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadii.input),
+                borderSide: const BorderSide(color: AppColors.pomegranate, width: 1.5),
+              )
+            : null,
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (label != null) ...[Text(label!, style: AppText.label), const SizedBox(height: AppSpacing.labelGap)],
+        field,
+        if (hasError) ...[
+          const SizedBox(height: 6),
+          Text(error!, style: AppText.error),
+        ] else if (hint != null && hint!.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(hint!, style: AppText.hint),
+        ],
+      ],
+    );
+  }
+}
+
+/// Маска телефона «+992 XX XXX XX XX» для TextField (код страны не стирается).
+class PhoneInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final masked = digits.length <= 3 && !digits.startsWith('992') && newValue.text.length < oldValue.text.length
+        ? '+992 '
+        : phoneMask(newValue.text);
+    final text = masked == '+992' ? '+992 ' : masked;
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}

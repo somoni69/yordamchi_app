@@ -1,0 +1,906 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/api/delivery_prefs.dart';
+import '../../core/api/session.dart';
+import '../../core/format/format.dart';
+import '../../core/i18n/i18n.dart';
+import '../../core/realtime/realtime.dart';
+import '../../core/theme/app_theme.dart';
+import '../../data/models/customer.dart';
+import '../../data/models/order.dart';
+import '../../data/models/section.dart';
+import '../../data/repositories/lists_repo.dart';
+import '../../router.dart';
+import '../../shared/widgets/widgets.dart';
+import '../orders/order_widgets.dart';
+import '../orders/orders_providers.dart';
+import 'product_chooser.dart';
+import 'selection_item_card.dart';
+
+/// Адрес по умолчанию для одобрения подборки: адрес заказа → адрес по умолчанию → первый.
+String? defaultSelectionAddressId(List<Address> addresses, String? orderAddress) {
+  if (addresses.isEmpty) return null;
+  final trimmed = orderAddress?.trim();
+  if (trimmed != null && trimmed.isNotEmpty) {
+    for (final a in addresses) {
+      if (a.text.trim() == trimmed) return a.id;
+    }
+  }
+  for (final a in addresses) {
+    if (a.isDefault) return a.id;
+  }
+  return addresses.first.id;
+}
+
+/// Ответы PATCH/POST/409 не всегда содержат поля подборки (isOwner, knownPhone, savedAddresses) —
+/// берём их из предыдущего вида (как `{...old, ...d}` в web).
+OrderView mergeSelection(OrderView fresh, OrderView? old) {
+  if (old == null) return fresh;
+  return OrderView(
+    id: fresh.id,
+    number: fresh.number,
+    token: fresh.token.isNotEmpty ? fresh.token : old.token,
+    status: fresh.status,
+    courierStage: fresh.courierStage,
+    channel: fresh.channel,
+    source: fresh.source,
+    lang: fresh.lang,
+    createdAt: fresh.createdAt ?? old.createdAt,
+    listText: fresh.listText,
+    listPhotos: fresh.listPhotos,
+    listComment: fresh.listComment,
+    items: fresh.items,
+    notFound: fresh.notFound,
+    sections: fresh.sections.isNotEmpty ? fresh.sections : old.sections,
+    itemsTotal: fresh.itemsTotal,
+    deliveryFee: fresh.deliveryFee,
+    needsTruck: fresh.needsTruck,
+    truckFee: fresh.truckFee,
+    total: fresh.total,
+    hasWeighted: fresh.hasWeighted,
+    weightPending: fresh.weightPending,
+    address: fresh.address ?? old.address,
+    landmark: fresh.landmark ?? old.landmark,
+    lat: fresh.lat ?? old.lat,
+    lng: fresh.lng ?? old.lng,
+    map: fresh.map ?? old.map,
+    contactName: fresh.contactName ?? old.contactName,
+    phone: fresh.phone ?? old.phone,
+    phone2: fresh.phone2,
+    courierComment: fresh.courierComment,
+    paymentMethod: fresh.paymentMethod,
+    cancelReason: fresh.cancelReason,
+    selectionSentAt: fresh.selectionSentAt,
+    confirmedAt: fresh.confirmedAt,
+    deliveredAt: fresh.deliveredAt,
+    timeline: fresh.timeline,
+    can: fresh.can,
+    courierName: fresh.courierName,
+    isOwner: fresh.isOwner || old.isOwner,
+    knownPhone: fresh.knownPhone ?? old.knownPhone,
+    savedAddresses: fresh.savedAddresses.isNotEmpty ? fresh.savedAddresses : old.savedAddresses,
+  );
+}
+
+/// Подборка /s/:token — проверка позиций и оформление (единственный checkout; зеркало web selection-page.tsx).
+class SelectionScreen extends ConsumerStatefulWidget {
+  const SelectionScreen({super.key, required this.token});
+
+  final String token;
+
+  @override
+  ConsumerState<SelectionScreen> createState() => _SelectionScreenState();
+}
+
+class _SelectionScreenState extends ConsumerState<SelectionScreen> {
+  final _scroll = ScrollController();
+  final _formKey = GlobalKey();
+  final _name = TextEditingController();
+  final _address = TextEditingController();
+  final _landmark = TextEditingController();
+  final _phone = TextEditingController(text: '+992 ');
+  final _phone2 = TextEditingController();
+  final _comment = TextEditingController();
+  final _phone2Focus = FocusNode();
+
+  OrderView? _s;
+  Object? _error;
+  final Set<String> _busy = {};
+  List<PriceChange>? _changes;
+  Map<String, String> _errors = const {};
+  bool _confirming = false;
+  String? _addressChoice; // id сохранённого адреса или '__other__'
+  int _seq = 0;
+
+  ListsRepo get _repo => ref.read(listsRepoProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _phone2Focus.addListener(() {
+      if (_phone2Focus.hasFocus && _phone2.text.isEmpty) _phone2.text = '+992 ';
+    });
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _name.dispose();
+    _address.dispose();
+    _landmark.dispose();
+    _phone.dispose();
+    _phone2.dispose();
+    _comment.dispose();
+    _phone2Focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    final seq = ++_seq;
+    if (!silent && _error != null) setState(() => _error = null);
+    try {
+      final d = await _repo.selection(widget.token);
+      if (!mounted || seq != _seq) return;
+      _apply(d, replace: true);
+    } catch (e) {
+      if (!mounted || seq != _seq) return;
+      if (_s == null) {
+        setState(() => _error = e);
+      } else if (!silent) {
+        showToast(context, errorText(e), tone: ToastTone.error);
+      }
+    }
+  }
+
+  /// Новый вид подборки (ответ правки/загрузки). [replace] — полный ответ GET (без слияния).
+  void _apply(OrderView d, {bool replace = false}) {
+    setState(() {
+      _s = replace ? d : mergeSelection(d, _s);
+      _error = null;
+    });
+    _initForm(_s!);
+  }
+
+  void _initForm(OrderView s) {
+    final profile = ref.read(sessionProvider);
+    final prefs = ref.read(deliveryPrefsProvider);
+    if (_name.text.trim().isEmpty) {
+      final n = (s.contactName ?? '').trim().isNotEmpty ? s.contactName!.trim() : (profile?.name ?? prefs.name);
+      if (n != null && n.isNotEmpty) _name.text = n;
+    }
+    if (_address.text.trim().isEmpty) {
+      final def = s.savedAddresses.where((a) => a.isDefault).firstOrNull ?? s.savedAddresses.firstOrNull;
+      final a = s.address ?? def?.text ?? prefs.address;
+      if (a != null && a.isNotEmpty) _address.text = a;
+    }
+    if (_landmark.text.trim().isEmpty) {
+      final def = s.savedAddresses.where((a) => a.isDefault).firstOrNull ?? s.savedAddresses.firstOrNull;
+      final lm = (s.landmark ?? '').trim().isNotEmpty
+          ? s.landmark!.trim()
+          : ((def?.landmark ?? '').trim().isNotEmpty ? def!.landmark!.trim() : prefs.landmark);
+      if (lm != null && lm.isNotEmpty) _landmark.text = lm;
+    }
+    if (_phone.text.trim().length <= 5) {
+      final p = (s.phone ?? '').isNotEmpty ? s.phone : (profile?.effectivePhone ?? prefs.phone);
+      if (p != null && p.isNotEmpty) _phone.text = phoneMask(p);
+    }
+  }
+
+  List<Address> _addressOptions(OrderView s) => s.isOwner ? s.savedAddresses : const [];
+
+  String? _selectedAddressId(OrderView s) {
+    final options = _addressOptions(s);
+    if (options.isEmpty || _addressChoice == '__other__') return null;
+    if (_addressChoice != null && options.any((a) => a.id == _addressChoice)) return _addressChoice;
+    return defaultSelectionAddressId(options, s.address);
+  }
+
+  bool _isPhoneKnown(OrderView s) {
+    final profile = ref.read(sessionProvider);
+    return (s.phone ?? '').isNotEmpty || (s.knownPhone ?? '').isNotEmpty || (profile?.hasOrderPhone ?? false);
+  }
+
+  Future<void> _edit(String itemId, Future<OrderView> Function() call) async {
+    if (_busy.contains(itemId)) return;
+    setState(() => _busy.add(itemId));
+    _seq++; // фоновая перезагрузка не должна перетереть результат правки
+    try {
+      final d = await call();
+      if (!mounted) return;
+      _apply(d);
+    } catch (e) {
+      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy.remove(itemId));
+    }
+  }
+
+  Future<void> _replace(OrderItem item) async {
+    final pid = await showProductChooser(context, title: context.t('selection.replaceTitle'), item: item);
+    if (pid == null || !mounted) return;
+    await _edit(item.id, () => _repo.replaceItem(widget.token, item.id, pid));
+  }
+
+  Future<void> _add() async {
+    final pid = await showProductChooser(context, title: context.t('selection.addTitle'));
+    if (pid == null || !mounted) return;
+    const key = '__add__';
+    setState(() => _busy.add(key));
+    _seq++;
+    try {
+      final d = await _repo.addItem(widget.token, pid, quantity: 1);
+      if (!mounted) return;
+      _apply(d);
+      showToast(context, context.t('selection.added'), tone: ToastTone.success);
+    } catch (e) {
+      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+    } finally {
+      if (mounted) setState(() => _busy.remove(key));
+    }
+  }
+
+  bool _validate() {
+    final s = _s;
+    final savedId = s == null ? null : _selectedAddressId(s);
+    final phoneRequired = s == null || !_isPhoneKnown(s);
+    final e = validateCheckout(
+      address: _address.text,
+      phone: _phone.text,
+      phone2: _phone2.text,
+      errAddress: context.t('checkout.errAddress'),
+      errPhone: context.t('checkout.errPhone'),
+      hasSavedAddress: savedId != null,
+      phoneRequired: phoneRequired,
+    );
+    setState(() => _errors = e);
+    return e.isEmpty;
+  }
+
+  Future<void> _confirm() async {
+    final s = _s;
+    if (s == null || _confirming) return;
+    FocusScope.of(context).unfocus();
+    if (!_validate()) {
+      showToast(context, context.t('app.flow.selection.checkForm'), tone: ToastTone.error);
+      final ctx = _formKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx, duration: AppMotion.slow, curve: AppMotion.curve, alignment: 0.05);
+      }
+      return;
+    }
+    final savedId = _selectedAddressId(s);
+    final pickedSaved = savedId == null ? null : _addressOptions(s).where((a) => a.id == savedId).firstOrNull;
+    setState(() {
+      _confirming = true;
+      _changes = null;
+    });
+    _seq++;
+    try {
+      // ТЗ v2, часть 2: одобрение без SMS-кода; addressId для сохранённого адреса.
+      final d = await _repo.confirmSelection(
+        widget.token,
+        name: _name.text.trim().isNotEmpty ? _name.text.trim() : null,
+        addressId: savedId,
+        address: savedId == null ? _address.text : null,
+        landmark: savedId == null ? _landmark.text : null,
+        phone: phoneValid(_phone.text) ? _phone.text : null,
+        phone2: phoneValid(_phone2.text) ? _phone2.text : null,
+        comment: _comment.text,
+      );
+      if (!mounted) return;
+      await ref.read(deliveryPrefsProvider.notifier).save(
+        name: _name.text.trim().isNotEmpty ? _name.text.trim() : null,
+        address: pickedSaved?.text ?? (_address.text.trim().isNotEmpty ? _address.text.trim() : null),
+        landmark: pickedSaved?.landmark ?? (_landmark.text.trim().isNotEmpty ? _landmark.text.trim() : null),
+        phone: phoneValid(_phone.text) ? _phone.text : null,
+      );
+      if (!mounted) return;
+      showToast(context, context.t('checkout.done'), tone: ToastTone.success);
+      ref.invalidate(lastOrderProvider);
+      // Владелец — на экран заказа; иначе подтверждение остаётся здесь.
+      OrderView? fresh;
+      try {
+        fresh = await _repo.selection(widget.token);
+      } catch (_) {}
+      if (!mounted) return;
+      if ((fresh ?? d).isOwner || s.isOwner) {
+        context.go(AppRoutes.order(d.id));
+      } else {
+        _apply(fresh ?? d, replace: fresh != null);
+      }
+    } on PricesChangedException catch (e) {
+      if (!mounted) return;
+      setState(() => _changes = e.changes);
+      if (e.order != null) _apply(e.order!);
+      if (_scroll.hasClients) _scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve);
+    } on ApiException catch (e) {
+      if (mounted) showToast(context, e.message, tone: ToastTone.error);
+    } catch (e) {
+      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+    } finally {
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<AsyncValue<OrderChangedEvent>>(orderChangedStreamProvider, (_, next) {
+      final e = next.value;
+      if (e != null && e.id == _s?.id && !_confirming && _busy.isEmpty) _load(silent: true);
+    });
+    ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
+
+    final s = _s;
+    final reviewing = s != null && s.status == OrderStatus.awaitingClient;
+    return Scaffold(
+      appBar: AppBar(title: Text(context.t('selection.pageTitle'))),
+      body: _body(context),
+      bottomNavigationBar: reviewing
+          ? CheckoutBar(total: s.total, loading: _confirming, onConfirm: s.activeItems.isEmpty ? null : _confirm)
+          : null,
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    final s = _s;
+    if (s == null && _error != null) {
+      final network = _error is ApiException && (_error! as ApiException).isNetwork;
+      return Center(
+        child: SingleChildScrollView(
+          child: network
+              ? ErrorView(error: _error!, onRetry: _load)
+              : EmptyState(
+                  icon: LucideIcons.searchX,
+                  title: context.t('selection.notFoundTitle'),
+                  text: context.t('selection.notFoundText'),
+                  actions: [
+                    AppButton(
+                      label: context.t('order.contactOperator'),
+                      icon: LucideIcons.messagesSquare,
+                      variant: AppButtonVariant.soft,
+                      onPressed: () => context.push(AppRoutes.chat()),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+    if (s == null) return const Center(child: CircularProgressIndicator());
+    if (s.status != OrderStatus.awaitingClient) {
+      return SelectionStateView(selection: s, onRefresh: () => _load());
+    }
+    return RefreshIndicator(
+      color: AppColors.lapis,
+      onRefresh: () => _load(),
+      // Не ListView: форма должна быть построена всегда (прокрутка к ошибкам через ensureVisible).
+      child: SingleChildScrollView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SelectionReview(
+              selection: s,
+              busyIds: _busy,
+              changes: _changes,
+              onQuantity: (i, v) => _edit(i.id, () => _repo.setItemQty(widget.token, i.id, v)),
+              onRemove: (i) => _edit(i.id, () => _repo.removeItem(widget.token, i.id)),
+              onRestore: (i) => _edit(i.id, () => _repo.restoreItem(widget.token, i.id)),
+              onReplace: _replace,
+              onPickVariant: (i, productId) => _edit(i.id, () => _repo.replaceItem(widget.token, i.id, productId)),
+              onAdd: _add,
+            ),
+            const SizedBox(height: 16),
+            KeyedSubtree(key: _formKey, child: _checkoutForm(context, s)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _checkoutForm(BuildContext context, OrderView s) {
+    final profile = ref.watch(sessionProvider);
+    final options = _addressOptions(s);
+    final savedId = _selectedAddressId(s);
+    final pickedSaved = savedId == null ? null : options.where((a) => a.id == savedId).firstOrNull;
+    final phoneKnown = _isPhoneKnown(s);
+    final knownHint = (s.knownPhone ?? '').isNotEmpty && (profile?.phone ?? '').isEmpty
+        ? context.t('checkout.knownPhone', {'tail': s.knownPhone})
+        : (phoneKnown ? context.t('checkout.phoneOptional') : null);
+    void clearError(String k) {
+      if (_errors.containsKey(k)) setState(() => _errors = Map.of(_errors)..remove(k));
+    }
+
+    return SectionCard(
+      title: context.t('checkout.title'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (options.isNotEmpty) ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final a in options)
+                  _AddressChip(
+                    text: a.chipLabel,
+                    selected: savedId == a.id,
+                    onTap: () {
+                      setState(() => _addressChoice = a.id);
+                      clearError('address');
+                    },
+                  ),
+                _AddressChip(
+                  text: context.t('checkout.otherAddress'),
+                  selected: savedId == null,
+                  onTap: () {
+                    setState(() => _addressChoice = '__other__');
+                    clearError('address');
+                  },
+                ),
+              ],
+            ),
+            if (pickedSaved != null) ...[
+              const SizedBox(height: 8),
+              Text(pickedSaved.text, style: AppText.text(size: 14, color: AppColors.ink2, height: 1.35)),
+              if ((pickedSaved.landmark ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  context.t('address.landmarkLine', {'v': pickedSaved.landmark!.trim()}),
+                  style: AppText.text(size: 13, color: AppColors.ink3, height: 1.35),
+                ),
+              ],
+            ],
+            const SizedBox(height: 14),
+          ],
+          AppTextField(
+            controller: _name,
+            label: context.t('cart.name'),
+            maxLength: 80,
+            textCapitalization: TextCapitalization.words,
+            autofillHints: const [AutofillHints.name],
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: 14),
+          if (savedId == null) ...[
+            AppTextField(
+              controller: _address,
+              label: context.t('checkout.address'),
+              hint: context.t('checkout.addressHint'),
+              error: _errors['address'],
+              multiline: true,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 300,
+              autofillHints: const [AutofillHints.fullStreetAddress],
+              onChanged: (_) => clearError('address'),
+            ),
+            const SizedBox(height: 14),
+            AppTextField(
+              controller: _landmark,
+              label: context.t('checkout.landmark'),
+              placeholder: context.t('checkout.landmarkPlaceholder'),
+              maxLength: 200,
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: 14),
+          ],
+          AppTextField(
+            controller: _phone,
+            label: context.t('checkout.phone'),
+            hint: knownHint,
+            error: _errors['phone'],
+            keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.next,
+            inputFormatters: [PhoneInputFormatter()],
+            autofillHints: const [AutofillHints.telephoneNumber],
+            style: tabular(AppText.input),
+            onChanged: (_) => clearError('phone'),
+          ),
+          const SizedBox(height: 14),
+          AppTextField(
+            controller: _phone2,
+            focusNode: _phone2Focus,
+            label: context.t('checkout.phone2'),
+            placeholder: '+992',
+            error: _errors['phone2'],
+            keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.next,
+            inputFormatters: [PhoneInputFormatter()],
+            style: tabular(AppText.input),
+            onChanged: (_) => clearError('phone2'),
+          ),
+          const SizedBox(height: 14),
+          AppTextField(
+            controller: _comment,
+            label: context.t('checkout.comment'),
+            placeholder: context.t('checkout.commentPlaceholder'),
+            maxLength: 500,
+            textInputAction: TextInputAction.done,
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: BrandIcon(LucideIcons.banknote, size: 18, color: AppColors.ink2),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(context.t('checkout.payment'), style: AppText.text(size: 14, color: AppColors.ink2, height: 1.4)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Проверка формы оформления (как web validate()). Ключи: address, phone, phone2.
+Map<String, String> validateCheckout({
+  required String address,
+  required String phone,
+  required String phone2,
+  required String errAddress,
+  required String errPhone,
+  bool hasSavedAddress = false,
+  bool phoneRequired = true,
+}) {
+  final e = <String, String>{};
+  if (!hasSavedAddress && address.trim().length < 5) e['address'] = errAddress;
+  final hasPhoneInput = phoneDigits(phone).length > 3;
+  if ((phoneRequired || hasPhoneInput) && !phoneValid(phone)) e['phone'] = errPhone;
+  if (phoneDigits(phone2).length > 3 && !phoneValid(phone2)) e['phone2'] = errPhone;
+  return e;
+}
+
+/// Обзор подборки без формы: заголовок, изменения цен, позиции, убранные, ненайденные, «Добавить товар», суммы.
+class SelectionReview extends StatelessWidget {
+  const SelectionReview({
+    super.key,
+    required this.selection,
+    this.busyIds = const {},
+    this.changes,
+    this.onQuantity,
+    this.onRemove,
+    this.onRestore,
+    this.onReplace,
+    this.onPickVariant,
+    this.onAdd,
+  });
+
+  final OrderView selection;
+  final Set<String> busyIds;
+  final List<PriceChange>? changes;
+  final void Function(OrderItem item, double qty)? onQuantity;
+  final ValueChanged<OrderItem>? onRemove;
+  final ValueChanged<OrderItem>? onRestore;
+  final ValueChanged<OrderItem>? onReplace;
+  final void Function(OrderItem item, String productId)? onPickVariant;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = selection;
+    final active = s.activeItems;
+    final removed = s.removedItems;
+    final lang = context.lang.code;
+    final groups = groupBySection<OrderItem, OrderSection>(
+      items: active,
+      sections: s.sections,
+      itemSectionId: (i) => i.sectionId,
+      sectionId: (sec) => sec.id,
+    );
+    const gap = SizedBox(height: 12);
+    Widget cardOf(OrderItem i) => SelectionItemCard(
+      key: ValueKey('sel-item-${i.id}'),
+      item: i,
+      busy: busyIds.contains(i.id),
+      onQuantity: onQuantity == null ? null : (v) => onQuantity!(i, v),
+      onRemove: onRemove == null ? null : () => onRemove!(i),
+      onReplace: onReplace == null ? null : () => onReplace!(i),
+      onPickVariant: onPickVariant == null ? null : (pid) => onPickVariant!(i, pid),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(context.t('selection.kicker'), style: AppText.hand(size: 26, color: AppColors.handnote, height: 1)),
+        const SizedBox(height: 6),
+        Text(context.t('selection.title', {'n': s.number}), style: AppText.pageTitle),
+        const SizedBox(height: 8),
+        Text(context.t('selection.subtitle'), style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45)),
+        if (changes != null) ...[const SizedBox(height: 16), _ChangesAlert(changes: changes!, lang: lang)],
+        const SizedBox(height: 16),
+        if (groups.length > 1)
+          for (var gi = 0; gi < groups.length; gi++) ...[
+            if (gi > 0) const SizedBox(height: 8),
+            SectionHeading(
+              iconKey: groups[gi].section?.icon,
+              name: groups[gi].section?.name ?? context.t('order.otherSection'),
+            ),
+            const SizedBox(height: 10),
+            for (final i in groups[gi].items) ...[cardOf(i), gap],
+          ]
+        else
+          for (final i in active) ...[cardOf(i), gap],
+        if (removed.isNotEmpty) ...[RemovedItemsBlock(items: removed, busyIds: busyIds, onRestore: (i) => onRestore?.call(i)), gap],
+        if (s.notFound.isNotEmpty) ...[NotFoundBlock(items: s.notFound), gap],
+        AppButton(
+          label: context.t('selection.addProduct'),
+          icon: LucideIcons.plus,
+          variant: AppButtonVariant.outline,
+          size: AppButtonSize.lg,
+          expand: true,
+          loading: busyIds.contains('__add__'),
+          onPressed: onAdd,
+        ),
+        const SizedBox(height: 16),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TotalsBlock(
+                itemsTotal: s.itemsTotal,
+                deliveryFee: s.deliveryFee,
+                needsTruck: s.needsTruck,
+                truckFee: s.truckFee,
+                total: s.total,
+                totalSize: 24,
+                notes: [
+                  if (s.hasWeighted) ReceiptNote(icon: LucideIcons.scale, text: context.t('order.weightPending'), color: AppColors.amber),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChangesAlert extends StatelessWidget {
+  const _ChangesAlert({required this.changes, required this.lang});
+
+  final List<PriceChange> changes;
+  final String lang;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppText.text(size: 15, color: AppColors.amber, height: 1.4);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.amberSoft,
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          border: Border.all(color: AppColors.amber.withValues(alpha: 0.3)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const BrandIcon(LucideIcons.triangleAlert, size: 20, color: AppColors.amber),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(context.t('selection.changedTitle'), style: style.copyWith(fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final c in changes)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('•  ', style: style),
+                    Expanded(
+                      child: Text(
+                        c.isUnavailable
+                            ? context.t('selection.changedGone', {'name': c.name})
+                            : context.t('selection.changedPrice', {
+                                'name': c.name,
+                                'a': money(c.oldPrice ?? 0, lang),
+                                'b': money(c.newPrice ?? 0, lang),
+                              }),
+                        style: style,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 4),
+            Text(context.t('selection.changedCheck'), style: style),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddressChip extends StatelessWidget {
+  const _AddressChip({required this.text, required this.selected, required this.onTap});
+
+  final String text;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.lapis : AppColors.surface2,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 36, maxWidth: 280),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                BrandIcon(LucideIcons.mapPin, size: 14, color: selected ? Colors.white : AppColors.ink3),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.text(size: 13, weight: FontWeight.w500, color: selected ? Colors.white : AppColors.ink2),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Нижняя панель: «К оплате» + сумма и кнопка подтверждения.
+class CheckoutBar extends StatelessWidget {
+  const CheckoutBar({super.key, required this.total, this.onConfirm, this.loading = false});
+
+  final double total;
+  final VoidCallback? onConfirm;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalText = money(total, context.lang.code);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.page, 10, AppSpacing.page, 10),
+          child: Row(
+            children: [
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.t('app.flow.selection.toPay'), style: AppText.caption),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        totalText,
+                        key: const ValueKey('checkout-bar-total'),
+                        style: tabular(AppText.display(size: 20, weight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Semantics(
+                  label: context.t('checkout.confirm', {'total': totalText}),
+                  child: AppButton(
+                    label: context.t('app.flow.selection.confirm'),
+                    icon: LucideIcons.check,
+                    size: AppButtonSize.lg,
+                    expand: true,
+                    loading: loading,
+                    onPressed: onConfirm,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Подборка не ждёт клиента: отменена / обновляется оператором / подтверждена.
+class SelectionStateView extends StatelessWidget {
+  const SelectionStateView({super.key, required this.selection, this.onRefresh});
+
+  final OrderView selection;
+  final Future<void> Function()? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = selection;
+    final (key, icon, color) = switch (s.status) {
+      OrderStatus.cancelled => ('cancelled', LucideIcons.circleX, AppColors.pomegranate),
+      OrderStatus.listReceived || OrderStatus.picking => ('picking', LucideIcons.loaderCircle, AppColors.lapis),
+      _ => ('confirmed', LucideIcons.circleCheck, AppColors.leaf),
+    };
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (Art.forIcon(icon) case final art?) Icon3D(art, size: 88) else Icon(icon, size: 52, color: color),
+          const SizedBox(height: 14),
+          Text(context.t('selection.state.$key', {'n': s.number}), textAlign: TextAlign.center, style: AppText.pageTitle),
+          if (key == 'confirmed' && !s.isOwner) ...[
+            const SizedBox(height: 8),
+            Text(
+              context.t('app.flow.selection.confirmedText'),
+              textAlign: TextAlign.center,
+              style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45),
+            ),
+          ],
+          const SizedBox(height: 24),
+          ButtonStack(
+            children: [
+              if (s.isOwner)
+                AppButton(
+                  label: context.t('selection.toOrder'),
+                  size: AppButtonSize.md,
+                  trailingIcon: LucideIcons.arrowRight,
+                  onPressed: () => context.go(AppRoutes.order(s.id)),
+                )
+              else
+                AppButton(
+                  label: context.t('app.flow.selection.toHome'),
+                  variant: AppButtonVariant.outline,
+                  size: AppButtonSize.md,
+                  onPressed: () => context.go(AppRoutes.home),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    return RefreshIndicator(
+      color: AppColors.lapis,
+      onRefresh: onRefresh ?? () async {},
+      child: LayoutBuilder(
+        builder: (context, c) => SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: c.maxHeight),
+            child: Center(child: content),
+          ),
+        ),
+      ),
+    );
+  }
+}

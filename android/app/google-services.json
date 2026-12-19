@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "335390497522",
+    "project_id": "yordamchi-tj-app",
+    "storage_bucket": "yordamchi-tj-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:335390497522:android:6640034ae88c1f20624e6b",
+        "android_client_info": {
+          "package_name": "tj.yordamchi.yordamchi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAG_2evt_Dmy1mEj4FwqseAUgCSuaNIN4w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

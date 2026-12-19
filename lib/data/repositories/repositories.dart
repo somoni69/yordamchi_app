@@ -1,0 +1,9 @@
+export 'auth_repo.dart';
+export 'cart_repo.dart';
+export 'catalog_repo.dart';
+export 'chat_repo.dart';
+export 'lists_repo.dart';
+export 'places_repo.dart';
+export 'profile_repo.dart';
+export 'requests_repo.dart';
+export 'settings_repo.dart';
