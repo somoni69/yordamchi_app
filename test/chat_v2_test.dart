@@ -406,6 +406,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ҷойгиршавӣ илова шуд'), findsWidgets);
 
+    await tester.ensureVisible(find.text('Оғози чат'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Оғози чат'));
     await tester.pumpAndSettle();
 
@@ -782,8 +784,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Интихоб нав шуд — наваш дар поён'), findsOneWidget);
-    expect(find.text('Фармоиши №88: оператор интихобро нав мекунад'), findsOneWidget);
+    expect(find.text('Фармоиш нав шуд — нусхаи охирин дар поён'), findsOneWidget);
+    expect(find.text('Фармоиши №88: оператор молҳоро нав мекунад'), findsOneWidget);
   });
 
   testWidgets('SelectionScreen approves with saved addressId and knownPhone without SMS OTP at 360px in tg', (tester) async {

@@ -17,7 +17,7 @@
       "order": {
         "photoOf": "Фото {n} из {total}",
         "phones": "Телефоны",
-        "openSelection": "Открыть подборку",
+        "openSelection": "Проверить заказ",
         "loginToSee": "Войти по номеру",
         "cancelByClient": "Отменён клиентом в приложении"
       },

@@ -1,7 +1,7 @@
 name: yordamchi
 description: "Ердамчй.тч — продукты по списку (Душанбе). Приложение покупателя."
 publish_to: 'none'
-version: 1.1.0+3
+version: 1.1.0+4
 
 environment:
   sdk: ^3.14.0

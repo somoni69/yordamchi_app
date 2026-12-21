@@ -363,7 +363,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text(t('order.collecting')), findsOneWidget);
-      await tester.scrollUntilVisible(find.byType(ListTextNote), 300);
+      await tester.scrollUntilVisible(find.byType(ListTextNote), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text(t('order.yourList')), findsOneWidget);
       expect(find.byType(ListTextNote), findsOneWidget);
       expect(tester.takeException(), isNull);

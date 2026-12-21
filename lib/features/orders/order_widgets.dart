@@ -147,7 +147,7 @@ class _DashPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// Текст списка «от руки» (Caveat) на бумажной подложке.
+/// Текст списка клиента (печатный шрифт Inter) на бумажной подложке.
 class ListTextNote extends StatelessWidget {
   const ListTextNote({super.key, required this.text});
 
@@ -163,7 +163,7 @@ class ListTextNote extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.line),
       ),
-      child: SelectableText(text, style: AppText.hand(size: 23, height: 1.4, color: AppColors.ink)),
+      child: SelectableText(text, style: AppText.text(size: 16, height: 1.5, color: AppColors.ink)),
     );
   }
 }

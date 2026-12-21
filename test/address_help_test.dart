@@ -376,7 +376,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('chat-where-am-i')), findsOneWidget);
-    expect(find.text('Ман дар куҷо?'), findsOneWidget);
+    expect(find.text('Ёрӣ бо суроға'), findsOneWidget);
   });
 
   testWidgets('OrderScreen displays courier phone button when WITH_COURIER at 360px in tg', (tester) async {

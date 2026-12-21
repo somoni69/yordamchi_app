@@ -21,6 +21,7 @@ import '../../data/models/chat.dart';
 import '../../data/models/order.dart';
 import '../../data/models/settings.dart';
 import '../../data/repositories/lists_repo.dart';
+import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../orders/orders_providers.dart';
@@ -248,6 +249,7 @@ class _StartFormState extends ConsumerState<_StartForm> {
     final hasName = (profile?.name ?? '').trim().isNotEmpty;
     final showContact = !hasOrderPhone || !hasName;
     final hasSavedAddress = (profile?.addresses.isNotEmpty ?? false) || widget.state.addresses.isNotEmpty;
+    final deliveryFee = ref.watch(publicSettingsProvider).value?.deliveryFee;
     final bottomPad = 20.0 + MediaQuery.paddingOf(context).bottom;
 
     return LayoutBuilder(
@@ -260,6 +262,8 @@ class _StartFormState extends ConsumerState<_StartForm> {
             mainAxisAlignment: MainAxisAlignment.end,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              _ChatHowItWorksCard(deliveryFee: deliveryFee),
+              const SizedBox(height: 18),
               Text(context.t('chat.hello'), style: AppText.note.copyWith(height: 1.1)),
               const SizedBox(height: 8),
               Text(context.t('chat.intro'), style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45)),
@@ -329,7 +333,64 @@ class _StartFormState extends ConsumerState<_StartForm> {
   }
 }
 
-/// Лента + композер с быстрыми действиями (список, бланк, повтор прошлого заказа, каталог) и голосовыми.
+/// Карточка «Как это работает» в 3 шага над анкетой знакомства.
+class _ChatHowItWorksCard extends StatelessWidget {
+  const _ChatHowItWorksCard({this.deliveryFee});
+
+  final double? deliveryFee;
+
+  @override
+  Widget build(BuildContext context) {
+    final lang = context.lang.code;
+    return Semantics(
+      container: true,
+      label: context.t('chat.how.title'),
+      child: AppCard(
+        key: const ValueKey('chat-how-it-works'),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.t('chat.how.title'), style: AppText.cardTitle),
+            const SizedBox(height: 8),
+            for (var n = 1; n <= 3; n++) ...[
+              if (n > 1) const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: AppColors.lapis, shape: BoxShape.circle),
+                    child: Text(
+                      '$n',
+                      style: tabular(AppText.text(size: 12, weight: FontWeight.w700, color: Colors.white, height: 1)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(context.t('chat.how.s$n'), style: AppText.bodySm.copyWith(color: AppColors.ink, height: 1.35)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              deliveryFee != null ? context.t('chat.how.note', {'fee': money(deliveryFee, lang)}) : context.t('chat.how.notePay'),
+              style: AppText.hint,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Лента + композер с быстрыми действиями (написать список, повтор прошлого заказа, помощь с адресом, каталог) и голосовыми.
 class _ChatBody extends ConsumerStatefulWidget {
   const _ChatBody({required this.state, required this.isRootTab});
 
@@ -349,7 +410,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
   final _inputFocus = FocusNode();
   final _picker = ImagePicker();
   final List<XFile> _photos = [];
-  bool _asList = false;
   bool _editingHint = false;
   bool _busy = false;
   bool _repeating = false;
@@ -403,10 +463,7 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
   }
 
   void _focusForEdit() {
-    setState(() {
-      _editingHint = true;
-      _asList = false;
-    });
+    setState(() => _editingHint = true);
     _inputFocus.requestFocus();
     _scrollToBottom();
   }
@@ -468,12 +525,11 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     try {
       final r = await ref
           .read(chatControllerProvider.notifier)
-          .send(text: _text.text, asList: _asList, photos: _photos.map((f) => f.path).toList());
+          .send(text: _text.text, photos: _photos.map((f) => f.path).toList());
       if (!mounted) return;
       setState(() {
         _text.clear();
         _photos.clear();
-        _asList = false;
         _editingHint = false;
         if (r.isList && r.orderId != null) _listOrderId = r.orderId;
       });
@@ -668,6 +724,7 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
                           message: m,
                           inlineSelection: true,
                           staleSelection: isStaleSelection(messages, idx),
+                          isLast: idx == messages.length - 1,
                           onOpenSelection: (token) => context.push(AppRoutes.selection(token)),
                           onOpenOrder: (id) => context.go(AppRoutes.order(id)),
                           onOpenRequest: (id) => context.push(AppRoutes.request(id)),
@@ -685,7 +742,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
           controller: _text,
           focusNode: _inputFocus,
           photos: _photos,
-          asList: _asList,
           editingHint: _editingHint,
           busy: _busy,
           repeating: _repeating,
@@ -697,15 +753,12 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
           hasSafeBottom: !widget.isRootTab,
           onChanged: () => setState(() {}),
           onDismissVoiceHint: _hideVoiceHint,
-          onToggleList: () => setState(() {
-            _asList = !_asList;
-            if (_asList) _editingHint = false;
-          }),
           onOpenBlank: () => context.go(AppRoutes.blank),
           onOpenCatalog: () => context.go(AppRoutes.catalog),
+          // «Помощь с адресом» — клиент сам выбирает «Где я?» или «Как найти место?».
           onWhereAmI: (s.addressHelp ?? '').isEmpty
               ? null
-              : () => context.push(AppRoutes.section(s.addressHelp!, kind: 'where')),
+              : () => context.push(AppRoutes.section(s.addressHelp!)),
           onRepeatLast: repeatNumber == null
               ? null
               : () => _repeatLast(orderNumber: repeatNumber, fallbackOrderId: repeatableFallback?.id),
@@ -771,7 +824,6 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.photos,
-    required this.asList,
     required this.editingHint,
     required this.busy,
     required this.repeating,
@@ -783,7 +835,6 @@ class _Composer extends StatelessWidget {
     required this.hasSafeBottom,
     required this.onChanged,
     required this.onDismissVoiceHint,
-    required this.onToggleList,
     required this.onOpenBlank,
     required this.onOpenCatalog,
     this.onWhereAmI,
@@ -799,7 +850,6 @@ class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final List<XFile> photos;
-  final bool asList;
   final bool editingHint;
   final bool busy;
   final bool repeating;
@@ -811,7 +861,6 @@ class _Composer extends StatelessWidget {
   final bool hasSafeBottom;
   final VoidCallback onChanged;
   final VoidCallback onDismissVoiceHint;
-  final VoidCallback onToggleList;
   final VoidCallback onOpenBlank;
   final VoidCallback onOpenCatalog;
   final VoidCallback? onWhereAmI;
@@ -825,9 +874,7 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hintText = asList
-        ? context.t('chat.listPlaceholder')
-        : (editingHint ? context.t('app.account.chat.editHint') : context.t('chat.placeholder'));
+    final hintText = editingHint ? context.t('app.account.chat.editHint') : context.t('chat.listPlaceholder');
 
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
@@ -855,12 +902,6 @@ class _Composer extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                _QuickPill(
-                  icon: LucideIcons.listChecks,
-                  label: context.t('chat.asList'),
-                  active: asList,
-                  onTap: busy ? null : onToggleList,
-                ),
                 _QuickPill(
                   icon: LucideIcons.notebookPen,
                   label: context.t('app.account.chat.fillBlank'),
@@ -938,7 +979,7 @@ class _Composer extends StatelessWidget {
                     textCapitalization: TextCapitalization.sentences,
                     keyboardType: TextInputType.multiline,
                     onChanged: (_) => onChanged(),
-                    style: asList ? AppText.hand(size: 21, height: 1.2) : AppText.text(size: 15, height: 1.35),
+                    style: AppText.text(size: 15, height: 1.35),
                     decoration: InputDecoration(
                       hintText: hintText,
                       filled: true,
@@ -1103,28 +1144,22 @@ class _QuickPill extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
-    this.active,
     this.loading = false,
     this.onTap,
   });
 
   final IconData icon;
   final String label;
-
-  /// `null` для кнопок действий (Semantics button), `bool` для переключателей (Semantics toggled).
-  final bool? active;
   final bool loading;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final isOn = active == true;
-    final fg = isOn ? Colors.white : AppColors.ink2;
+    const fg = AppColors.ink2;
     return Semantics(
       button: true,
-      toggled: active,
       child: Material(
-        color: isOn ? AppColors.lapis : AppColors.surface2,
+        color: AppColors.surface2,
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1136,7 +1171,7 @@ class _QuickPill extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (loading)
-                  SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
                 else
                   BrandIcon(icon, size: 15, color: fg),
                 const SizedBox(width: 6),

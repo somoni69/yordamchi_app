@@ -25,6 +25,7 @@ class ChatBubble extends StatelessWidget {
     this.onEditSelection,
     this.inlineSelection = false,
     this.staleSelection = false,
+    this.isLast = false,
     this.onOpenImage,
   });
 
@@ -48,6 +49,9 @@ class ChatBubble extends StatelessWidget {
   /// Более новая версия этой подборки уже пришла ниже — показываем короткую пометку вместо дубля.
   final bool staleSelection;
 
+  /// Последнее сообщение ленты: под автоответом «Список принят» подсказываем, что ждать можно не здесь.
+  final bool isLast;
+
   /// Открыть вложения на весь экран (urls, индекс).
   final void Function(List<String> urls, int index)? onOpenImage;
 
@@ -58,6 +62,8 @@ class ChatBubble extends StatelessWidget {
     final selection = m.meta?.isSelection ?? false;
     final addressCard = m.meta?.isAddress ?? false;
     final requestId = m.meta?.isRequest == true ? m.meta!.requestId : null;
+    final orderId = m.orderId ?? m.meta?.orderId;
+    final showCloseHint = isLast && !mine && (orderId ?? '').isNotEmpty && m.meta?.kind == 'autoreply';
     final screenW = MediaQuery.sizeOf(context).width;
     final maxW = (selection && inlineSelection && !staleSelection)
         ? (screenW - 24).clamp(240.0, 520.0)
@@ -78,11 +84,11 @@ class ChatBubble extends StatelessWidget {
           if (i > 0) const SizedBox(height: 6),
           _VoiceAttachmentTile(attachment: audios[i], mine: mine),
         ],
-        if (images.isNotEmpty || selection || addressCard || (text != null && text.isNotEmpty)) const SizedBox(height: 6),
+        if (images.isNotEmpty || selection || addressCard || showCloseHint || (text != null && text.isNotEmpty)) const SizedBox(height: 6),
       ],
       if (images.isNotEmpty) ...[
         _Attachments(urls: images, onOpen: onOpenImage),
-        if (selection || addressCard || (text != null && text.isNotEmpty)) const SizedBox(height: 6),
+        if (selection || addressCard || showCloseHint || (text != null && text.isNotEmpty)) const SizedBox(height: 6),
       ],
       if (selection)
         staleSelection
@@ -111,6 +117,14 @@ class ChatBubble extends StatelessWidget {
         AddressChatCard(meta: m.meta!, onOpenRequest: onOpenRequest)
       else ...[
         if (text != null && text.isNotEmpty) Text(text, style: AppText.text(size: 15, color: fg, height: 1.45)),
+        if (showCloseHint) ...[
+          if (text != null && text.isNotEmpty) const SizedBox(height: 6),
+          Text(
+            context.t('chat.closeHint'),
+            key: const ValueKey('chat-close-hint'),
+            style: AppText.text(size: 13, color: AppColors.ink2, height: 1.35),
+          ),
+        ],
         if (requestId != null) ...[
           if (text != null && text.isNotEmpty) const SizedBox(height: 8),
           AppButton(

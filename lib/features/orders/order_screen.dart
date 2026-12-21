@@ -217,7 +217,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       else if (o.timeline.isNotEmpty)
         SectionCard(
           title: context.t('order.timeline'),
-          child: OrderTimeline(steps: o.timeline),
+          child: OrderTimeline(
+            steps: o.timeline,
+            finished: o.status == OrderStatus.delivered || o.status == OrderStatus.closed,
+          ),
         ),
       gap,
       SectionCard(

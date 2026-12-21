@@ -284,7 +284,7 @@ void main() {
     expect(find.text('Мадина'), findsOneWidget);
     expect(find.text('Собираем ваш заказ'), findsOneWidget);
     expect(find.text('Ердамчй'), findsOneWidget); // подпись бота
-    expect(find.text('Подборка готова'), findsOneWidget);
+    expect(find.text('Товары готовы — проверьте'), findsOneWidget);
     expect(find.text('3 товара на 45,50 сом.'), findsOneWidget);
     await tester.tap(find.text('Открыть и оформить'));
     expect(opened, 'tok123');
@@ -355,8 +355,9 @@ void main() {
     expect(find.text('ответим завтра с 09:00'), findsOneWidget);
     expect(find.textContaining('Сейчас нерабочее время'), findsOneWidget);
     expect(find.text('Заказ №1042'), findsOneWidget);
-    expect(find.text('Это список покупок'), findsOneWidget);
-    expect(find.text('Заполнить бланк'), findsOneWidget);
+    expect(find.text('Это список покупок'), findsNothing);
+    expect(find.text('Написать список'), findsOneWidget);
+    expect(find.text('Например: молоко 2, хлеб'), findsOneWidget);
     expect(find.text('Повторить прошлый заказ'), findsOneWidget);
     expect(find.byTooltip('Прикрепить фото'), findsOneWidget);
   });
@@ -385,7 +386,8 @@ void main() {
     expect(find.text('Адрес'), findsOneWidget);
     expect(find.text('Ориентир'), findsOneWidget);
     expect(find.text('Начать чат'), findsOneWidget);
-    expect(find.text('Заполнить бланк'), findsOneWidget);
+    expect(find.text('Написать список'), findsOneWidget);
+    expect(find.text('Как это работает'), findsOneWidget);
     expect(find.text('Оператор на связи'), findsOneWidget);
 
     final fields = find.byType(TextField);
@@ -393,6 +395,8 @@ void main() {
     await tester.enterText(fields.at(1), '901234567');
     await tester.enterText(fields.at(2), 'ул. Рудаки 10, кв 5');
     await tester.enterText(fields.at(3), 'возле парка');
+    await tester.ensureVisible(find.text('Начать чат'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Начать чат'));
     await tester.pumpAndSettle();
 

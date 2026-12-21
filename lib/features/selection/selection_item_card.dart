@@ -52,7 +52,7 @@ class SelectionItemCard extends StatelessWidget {
                 '«${i.sourceLine}»',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.hand(size: 21, color: AppColors.ink3, height: 1.1),
+                style: AppText.text(size: 14, color: AppColors.ink3, height: 1.35),
               ),
               const SizedBox(height: 8),
             ],
@@ -407,13 +407,13 @@ class NotFoundBlock extends StatelessWidget {
             children: [
               for (final i in items)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(AppRadii.pill),
                     border: Border.all(color: AppColors.line),
                   ),
-                  child: Text(i.sourceLine ?? i.name ?? '', style: AppText.hand(size: 19, color: AppColors.ink2, height: 1.2)),
+                  child: Text(i.sourceLine ?? i.name ?? '', style: AppText.text(size: 14, weight: FontWeight.w500, color: AppColors.ink2, height: 1.25)),
                 ),
             ],
           ),
