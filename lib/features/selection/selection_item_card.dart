@@ -49,10 +49,10 @@ class SelectionItemCard extends StatelessWidget {
           children: [
             if ((i.sourceLine ?? '').isNotEmpty) ...[
               Text(
-                '«${i.sourceLine}»',
+                context.t('order.youWrote', {'line': i.sourceLine}),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.text(size: 14, color: AppColors.ink3, height: 1.35),
+                style: AppText.text(size: 14, color: AppColors.ink2, height: 1.35),
               ),
               const SizedBox(height: 8),
             ],

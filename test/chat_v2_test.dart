@@ -203,12 +203,53 @@ class _V2ListsRepo extends ListsRepo {
   _V2ListsRepo(super.api);
 
   String? submittedAddressId;
+  String? submittedAddress;
+  String? submittedName;
   String? submittedPhone;
+  double? submittedLat;
+  double? submittedLng;
+  String? sentListText;
   String? confirmedAddressId;
   String? confirmedAddress;
   String? confirmedPhone;
   int confirmCalls = 0;
   OrderView? selectionView;
+
+  @override
+  Future<OrderView> sendList({
+    String? text,
+    String? comment,
+    List<String> photos = const [],
+    String? name,
+    String? phone,
+    String? addressId,
+    String? address,
+    String? landmark,
+    double? lat,
+    double? lng,
+  }) async {
+    sentListText = text;
+    submittedName = name;
+    submittedPhone = phone;
+    submittedAddressId = addressId;
+    submittedAddress = address;
+    submittedLat = lat;
+    submittedLng = lng;
+    return OrderView.fromJson({
+      'id': 'o_list',
+      'number': 110,
+      'token': 'tok_list',
+      'status': 'LIST_RECEIVED',
+      'channel': 'ANDROID',
+      'source': 'LIST',
+      'lang': 'tg',
+      'itemsTotal': 0,
+      'deliveryFee': 0,
+      'total': 0,
+      'hasWeighted': false,
+      'weightPending': false,
+    });
+  }
 
   @override
   Future<OrderView> selection(String token) async => selectionView!;
@@ -367,7 +408,7 @@ void main() {
     expect(order.map?.preferred, 'https://maps.google.com/?q=38.56,68.78');
   });
 
-  testWidgets('ChatScreen onboarding v2: label + geolocation without typing address at 360px in tg', (tester) async {
+  testWidgets('ChatScreen first screen: list first, then contact sheet with label + geolocation without typing address at 360px in tg', (tester) async {
     useNarrowPhone(tester, height: 1100);
     final env = await TestEnv.create(lang: 'tg');
     final state = ChatState.fromJson({
@@ -377,12 +418,14 @@ void main() {
       'work': {'isOpen': true},
     });
     final chatRepo = _V2ChatRepo(env.store, state);
+    final listsRepo = _V2ListsRepo(ApiClient(env.store));
 
     await tester.pumpWidget(
       env.app(
         const ChatScreen(isRootTab: true),
         overrides: [
           chatRepoProvider.overrideWithValue(chatRepo),
+          listsRepoProvider.overrideWithValue(listsRepo),
           locationServiceProvider.overrideWithValue(
             const _FakeLocationService(GeoResult.ok(GeoPoint(lat: 38.5598, lng: 68.7870))),
           ),
@@ -393,31 +436,37 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Рамзи SMS лозим нест.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat-list-start')), findsOneWidget);
+    expect(find.text('Ба шумо чӣ биёрем?'), findsOneWidget);
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'Фарход');
-    await tester.enterText(fields.at(1), '901234567');
+    await tester.enterText(find.byKey(const ValueKey('list-note-text')), 'шир 2\nнон');
+    await tester.tap(find.byKey(const ValueKey('list-note-submit')));
+    await tester.pumpAndSettle();
 
-    // Выбираем метку «Хона» и отправляем геолокацию (без текста адреса).
+    // После «Фиристодан» открывается шторка контактов (без SMS).
+    expect(find.text('Ба куҷо биёрем?'), findsOneWidget);
+    expect(find.text('Як бор мепурсем. Рамзи SMS лозим нест.'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('contact-phone')), '901234567');
     await tester.tap(find.text('Хона'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('addr-geo-btn')));
     await tester.pumpAndSettle();
     expect(find.text('Ҷойгиршавӣ илова шуд'), findsWidgets);
 
-    await tester.ensureVisible(find.text('Оғози чат'));
+    await tester.enterText(find.byKey(const ValueKey('contact-name')), 'Фарход');
+    await tester.ensureVisible(find.byKey(const ValueKey('contact-submit')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Оғози чат'));
+    await tester.tap(find.byKey(const ValueKey('contact-submit')));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(chatRepo.startedName, 'Фарход');
-    expect(chatRepo.startedPhone, '+992 90 123 45 67');
-    expect(chatRepo.startedAddress?.label, 'Хона');
-    expect(chatRepo.startedAddress?.text, 'Ҷойгиршавии ман');
-    expect(chatRepo.startedAddress?.lat, 38.5598);
-    expect(chatRepo.startedAddress?.lng, 68.7870);
+    expect(listsRepo.sentListText, 'шир 2\nнон');
+    expect(listsRepo.submittedName, 'Фарход');
+    expect(listsRepo.submittedPhone, '+992 90 123 45 67');
+    expect(listsRepo.submittedAddress, 'Ҷойгиршавии ман');
+    expect(listsRepo.submittedLat, 38.5598);
+    expect(listsRepo.submittedLng, 68.7870);
   });
 
   testWidgets('ChatScreen voice message bubble, voice recording bar, and repeat-last API at 360px in tg', (tester) async {

@@ -65,13 +65,23 @@ Map<String, String> validateServiceRequest({
   required String errCategory,
   required String errDescription,
   required String errAddress,
+  String? errVagueAddress,
   required String errName,
   required String errPhone,
+  bool hasPoint = false,
+  String landmark = '',
 }) {
   final e = <String, String>{};
   if (requireCategory && categoryId.isEmpty) e['category'] = errCategory;
   if (description.trim().length < 3) e['description'] = errDescription;
-  if (address.trim().length < 3) e['address'] = errAddress;
+  if (!hasPoint && isVagueAddress(landmark)) {
+    final addr = address.trim();
+    if (addr.length < 3) {
+      e['address'] = errAddress;
+    } else if (errVagueAddress != null && isVagueAddress(addr)) {
+      e['address'] = errVagueAddress;
+    }
+  }
   if (name.trim().length < 2) e['name'] = errName;
   if (!phoneValid(phone)) e['phone'] = errPhone;
   return e;
@@ -234,8 +244,11 @@ class _RequestFormState extends ConsumerState<RequestForm> {
       errCategory: context.t('request.categoryErr'),
       errDescription: context.t('request.descriptionErr'),
       errAddress: context.t('request.addressErr'),
+      errVagueAddress: context.t('address.errVague'),
       errName: context.t('request.nameErr'),
       errPhone: context.t('request.phoneErr'),
+      hasPoint: _point != null,
+      landmark: _landmark.text,
     );
     setState(() => _errors = e);
     if (e.isNotEmpty) {

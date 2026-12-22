@@ -34,6 +34,7 @@ class AppRoutes {
 
   static const home = '/';
   static const blank = '/blank';
+  static String blankAdd(String q) => '/blank?add=${Uri.encodeComponent(q.trim())}';
   static const catalog = '/catalog';
   static const promo = '/promo';
   static String section(String slug, {String? kind}) {
@@ -69,7 +70,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [GoRoute(path: '/', builder: (_, _) => const ChatScreen(isRootTab: true))],
           ),
           StatefulShellBranch(
-            routes: [GoRoute(path: '/blank', builder: (_, _) => const HomeScreen())],
+            routes: [
+              GoRoute(
+                path: '/blank',
+                builder: (_, s) => HomeScreen(initialAdd: s.uri.queryParameters['add']),
+              ),
+            ],
           ),
           StatefulShellBranch(
             routes: [

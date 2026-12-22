@@ -78,6 +78,7 @@ OrderView mergeSelection(OrderView fresh, OrderView? old) {
     confirmedAt: fresh.confirmedAt,
     deliveredAt: fresh.deliveredAt,
     timeline: fresh.timeline,
+    answer: fresh.answer ?? old.answer,
     can: fresh.can,
     courierName: fresh.courierName,
     isOwner: fresh.isOwner || old.isOwner,
@@ -254,8 +255,10 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
       phone2: _phone2.text,
       errAddress: context.t('checkout.errAddress'),
       errPhone: context.t('checkout.errPhone'),
+      errVagueAddress: context.t('address.errVague'),
       hasSavedAddress: savedId != null,
       phoneRequired: phoneRequired,
+      landmark: _landmark.text,
     );
     setState(() => _errors = e);
     return e.isEmpty;
@@ -555,11 +558,22 @@ Map<String, String> validateCheckout({
   required String phone2,
   required String errAddress,
   required String errPhone,
+  String? errVagueAddress,
   bool hasSavedAddress = false,
   bool phoneRequired = true,
+  String landmark = '',
 }) {
   final e = <String, String>{};
-  if (!hasSavedAddress && address.trim().length < 5) e['address'] = errAddress;
+  if (!hasSavedAddress) {
+    final addr = address.trim();
+    if (isVagueAddress(landmark)) {
+      if (addr.length < 5) {
+        e['address'] = errAddress;
+      } else if (errVagueAddress != null && isVagueAddress(addr)) {
+        e['address'] = errVagueAddress;
+      }
+    }
+  }
   final hasPhoneInput = phoneDigits(phone).length > 3;
   if ((phoneRequired || hasPhoneInput) && !phoneValid(phone)) e['phone'] = errPhone;
   if (phoneDigits(phone2).length > 3 && !phoneValid(phone2)) e['phone2'] = errPhone;

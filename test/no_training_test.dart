@@ -40,14 +40,16 @@ void main() {
         expect(find.text('Оператор пришлёт товары с фото и ценами'), findsOneWidget);
         expect(find.text('Подтвердите — курьер привезёт'), findsOneWidget);
         expect(find.textContaining('оплата при получении'), findsOneWidget);
-        expect(find.text('Написать список'), findsOneWidget);
+        expect(find.text('Что вам привезти?'), findsOneWidget);
+        expect(find.text('Отправить'), findsOneWidget);
       } else {
         expect(find.text('Чӣ тавр кор мекунад'), findsOneWidget);
         expect(find.text('Нависед, чӣ харидан лозим'), findsOneWidget);
         expect(find.text('Оператор молҳоро бо акс ва нарх мефиристад'), findsOneWidget);
         expect(find.text('Тасдиқ кунед — курйер меорад'), findsOneWidget);
         expect(find.textContaining('пардохт ҳангоми гирифтан'), findsOneWidget);
-        expect(find.text('Рӯйхат навиштан'), findsOneWidget);
+        expect(find.text('Ба шумо чӣ биёрем?'), findsOneWidget);
+        expect(find.text('Фиристодан'), findsOneWidget);
       }
     }
   });
@@ -93,7 +95,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('chat-close-hint')), findsOneWidget);
-    expect(find.text('Барномаро пӯшидан мумкин — вақте ки молҳо тайёр шаванд, ҷавоб ба ин ҷо меояд.'), findsOneWidget);
+    expect(find.text('Барномаро пӯшидан мумкин: ҷавоб ба ин ҷо меояд.'), findsOneWidget);
     expect(find.text('Ин рӯйхати харид аст'), findsNothing);
     expect(find.text('Рӯйхат навиштан'), findsOneWidget);
     expect(find.text('Масалан: шир 2, нон'), findsOneWidget);
@@ -125,10 +127,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Молҳоро ҷамъ мекунем'), findsOneWidget);
-    expect(find.text('Санҷед ва тасдиқ кунед'), findsOneWidget);
-    expect(find.text('Фармоишро ҷамъ мекунем'), findsOneWidget);
-    expect(find.text('Курйер дар роҳ'), findsOneWidget);
+    expect(find.text('Молҳоро интихоб мекунем'), findsOneWidget);
+    expect(find.text('Тасдиқи шуморо интизорем'), findsOneWidget);
+    expect(find.text('Халтаро ҷамъ мекунем'), findsOneWidget);
+    expect(find.text('Курйер дар роҳ аст'), findsOneWidget);
     expect(find.text('Расонида шуд'), findsOneWidget);
     // Номер «5» заменён галочкой у доставленного заказа.
     expect(find.text('5'), findsNothing);
@@ -188,7 +190,7 @@ void main() {
     expect(noteText.style?.fontFamily, kFontFamily);
     expect(noteText.style?.fontSize, 16);
 
-    final srcText = tester.widget<Text>(find.text('«молоко 2»'));
+    final srcText = tester.widget<Text>(find.text('Вы написали: молоко 2'));
     expect(srcText.style?.fontFamily, kFontFamily);
     expect(srcText.style?.fontSize, 14);
 
@@ -216,12 +218,12 @@ void main() {
       }
     }
 
-    walk(dicts.ru, '', RegExp(r'подборк|одобр', caseSensitive: false), ruBad);
+    walk(dicts.ru, '', RegExp(r'подборк|(?:^|[^\p{L}])одобр', caseSensitive: false, unicode: true), ruBad);
     // В таджикском «интихоб» как глагол («выбрать») допустимо — ловим только существительное вместо «заказ».
     walk(
       dicts.tg,
       '',
-      RegExp(r'интихоб(?!\s+(?:кунед|кард|намоед|мекунад|мекунем|мекунед|мешавад|аз\s+галерея))', caseSensitive: false),
+      RegExp(r'интихоб(?!\s+(?:кунед|кард|намоед|мекунам|мекунад|мекунем|мекунед|мешавад|шуданд|аз\s+галерея))', caseSensitive: false),
       tgBad,
     );
 

@@ -248,3 +248,31 @@ class ChatSendResult {
     messages: asList(j['messages'], ChatMessage.fromJson),
   );
 }
+
+/// Telegram-ссылка для уведомлений о заказах (`GET /chat/notify`).
+class TelegramNotify {
+  const TelegramNotify({required this.url, required this.linked});
+
+  final String url;
+  final bool linked;
+
+  factory TelegramNotify.fromJson(Json j) => TelegramNotify(
+    url: asString(j['url']),
+    linked: asBool(j['linked']),
+  );
+}
+
+/// Состояние внешних уведомлений (`GET /chat/notify`).
+class NotifyState {
+  const NotifyState({this.telegram});
+
+  final TelegramNotify? telegram;
+
+  factory NotifyState.fromJson(Json j) {
+    final tg = asMapOrNull(j['telegram']);
+    final url = tg == null ? '' : asString(tg['url']);
+    return NotifyState(
+      telegram: tg != null && url.isNotEmpty ? TelegramNotify.fromJson(tg) : null,
+    );
+  }
+}

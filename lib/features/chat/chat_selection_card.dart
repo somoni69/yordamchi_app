@@ -531,6 +531,7 @@ class _CompletedSelectionView extends StatelessWidget {
     final lang = context.lang.code;
     final cancelled = s.status == OrderStatus.cancelled;
     final picking = s.status.isCollecting;
+    final packing = s.status == OrderStatus.confirmed || s.status == OrderStatus.assembling;
     final titleKey = cancelled
         ? 'app.account.chat.selCancelled'
         : (picking ? 'app.account.chat.selPicking' : 'app.account.chat.selApproved');
@@ -564,14 +565,14 @@ class _CompletedSelectionView extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             StatusBadge(status: s.status, listView: true),
-            if (s.total > 0)
+            if (!cancelled && s.total > 0)
               Text(
                 money(s.total, lang),
                 style: tabular(AppText.text(size: 13.5, weight: FontWeight.w600, color: AppColors.ink2)),
               ),
           ],
         ),
-        if (!cancelled && !picking) ...[
+        if (packing) ...[
           const SizedBox(height: 4),
           Text(context.t('app.account.chat.selApprovedText'), style: AppText.text(size: 13, color: AppColors.ink3, height: 1.35)),
         ],
@@ -643,8 +644,17 @@ class _InlineItemRow extends StatelessWidget {
                       i.displayName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.text(size: 14.5, weight: FontWeight.w600, height: 1.25),
+                      style: AppText.text(size: 15, weight: FontWeight.w600, height: 1.25),
                     ),
+                    if ((i.sourceLine ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        context.t('order.youWrote', {'line': i.sourceLine}),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.text(size: 13, color: AppColors.ink2, height: 1.3),
+                      ),
+                    ],
                     const SizedBox(height: 2),
                     Wrap(
                       spacing: 6,

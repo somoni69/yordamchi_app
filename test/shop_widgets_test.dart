@@ -97,7 +97,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(CartLineTile), findsNWidgets(2));
     expect(find.text('1,5'), findsOneWidget);
-    expect(find.text('Фиристодан барои ҷамъоварӣ'), findsOneWidget);
+    expect(find.text('Фармоиш додан'), findsOneWidget);
   });
 
   testWidgets('root categories: compact 2-column grid, collapses to 6, no overflow in tg', (tester) async {

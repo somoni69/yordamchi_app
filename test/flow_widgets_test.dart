@@ -305,7 +305,7 @@ void main() {
       // Активные позиции — карточки; убранная — в блоке «Убрано».
       expect(find.byType(SelectionItemCard), findsNWidgets(2));
       expect(find.text('Молоко 3,2% 1 л'), findsOneWidget);
-      expect(find.text('«молоко 2»'), findsOneWidget);
+      expect(find.text('Вы написали: молоко 2'), findsOneWidget);
       expect(find.text('Взяли пожирнее'), findsOneWidget);
       expect(find.text(money(29)), findsOneWidget);
       expect(find.text(t('selection.weightNote')), findsOneWidget);
@@ -362,7 +362,7 @@ void main() {
       await tester.pumpWidget(app(const OrderScreen(id: 'o1')));
       await tester.pump();
       await tester.pump();
-      expect(find.text(t('order.collecting')), findsOneWidget);
+      expect(find.descendant(of: find.byType(CollectingBanner), matching: find.text(t('order.collecting'))), findsOneWidget);
       await tester.scrollUntilVisible(find.byType(ListTextNote), 300, scrollable: find.byType(Scrollable).first);
       expect(find.text(t('order.yourList')), findsOneWidget);
       expect(find.byType(ListTextNote), findsOneWidget);

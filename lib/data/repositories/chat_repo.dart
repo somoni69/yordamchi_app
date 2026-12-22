@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/api/session.dart';
 import '../models/chat.dart';
 import '../models/customer.dart';
 import '../models/json.dart';
@@ -57,6 +58,27 @@ class ChatRepo {
   /// POST /chat/repeat-last — повторить последний выполненный заказ.
   Future<OrderView> repeatLast() async =>
       OrderView.fromJson(asMap(await _api.post('/chat/repeat-last', body: const <String, dynamic>{}, requireSession: true)));
+
+  /// GET /chat/notify — ссылка на Telegram-бота для уведомлений (null на старом API или без сессии).
+  Future<NotifyState?> notifyState() async {
+    try {
+      return NotifyState.fromJson(asMap(await _api.get('/chat/notify', requireSession: false)));
+    } on ApiException catch (e) {
+      if (e.isNotFound || e.status == 401 || e.status == 403) return null;
+      rethrow;
+    }
+  }
 }
 
 final chatRepoProvider = Provider<ChatRepo>((ref) => ChatRepo(ref.watch(apiClientProvider)));
+
+/// Состояние Telegram-уведомлений (`GET /chat/notify`), не шумит при ошибке и не ходит без сессии.
+final notifyStateProvider = FutureProvider.autoDispose<NotifyState?>((ref) async {
+  ref.watch(sessionProvider);
+  if (!ref.watch(sessionStoreProvider).hasSession) return null;
+  try {
+    return await ref.watch(chatRepoProvider).notifyState();
+  } catch (_) {
+    return null;
+  }
+}, retry: (_, _) => null);

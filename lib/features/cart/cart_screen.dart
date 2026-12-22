@@ -128,10 +128,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       errName: context.t('cart.errName'),
       errPhone: context.t('checkout.errPhone'),
       errAddress: context.t('address.errNeed'),
-      hasSavedAddress: addrId != null,
+      hasSavedAddress: true, // проверяем новый адрес ниже через AddressDraft.validate (улица / ориентир / точка)
       hasGeoPoint: _addressDraft.hasPoint,
     );
-    if (addrId == null && !e.containsKey('address')) {
+    if (addrId == null) {
       final draftErr = _addressDraft.validate(context, requireCustomLabel: false);
       if (draftErr != null) e['address'] = draftErr;
     }
@@ -209,12 +209,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final profile = ref.watch(sessionProvider);
     final lang = context.lang.code;
 
-    final sectionById = {for (final s in sections) s.id: s};
-    bool isTruck(CartLine l) {
-      final sid = l.product.sectionId;
-      if (sid != null && sectionById.containsKey(sid)) return sectionById[sid]!.truckDelivery;
-      return l.product.isTruckDelivery;
-    }
+    bool isTruck(CartLine l) => l.product.isTruckDelivery;
 
     final groups = groupBySection<CartLine, AppSection>(
       items: lines,
@@ -400,8 +395,6 @@ class _SummaryAndCheckout extends StatelessWidget {
             const SizedBox(height: 14),
             InfoBox.amber(text: context.t('cart.truckHint'), icon: LucideIcons.truck),
           ],
-          const SizedBox(height: 12),
-          InfoBox.lapis(text: context.t('cart.howItWorks'), icon: LucideIcons.info),
           const SizedBox(height: 18),
           const Divider(height: 1),
           const SizedBox(height: 16),
@@ -462,6 +455,12 @@ class _SummaryAndCheckout extends StatelessWidget {
             onPressed: onSubmit,
           ),
           const SizedBox(height: 10),
+          Text(
+            context.t('cart.submitNote'),
+            textAlign: TextAlign.center,
+            style: AppText.text(size: 14, color: AppColors.ink2, height: 1.35),
+          ),
+          const SizedBox(height: 4),
           Text(
             context.t('cart.payNote'),
             textAlign: TextAlign.center,
@@ -526,14 +525,14 @@ class CartLineTile extends ConsumerWidget {
                       ),
                     ),
                     SizedBox(
-                      width: 36,
-                      height: 36,
+                      width: 44,
+                      height: 44,
                       child: IconButton(
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                         tooltip: context.t('cart.remove'),
                         onPressed: enabled ? () => cart.remove(p.id) : null,
-                        icon: const BrandIcon(LucideIcons.trash2, size: 17, color: AppColors.ink3),
+                        icon: const BrandIcon(LucideIcons.trash2, size: 18, color: AppColors.ink3),
                       ),
                     ),
                   ],
@@ -552,6 +551,21 @@ class CartLineTile extends ConsumerWidget {
                       ),
                   ],
                 ),
+                if (p.isTruckDelivery) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const BrandIcon(LucideIcons.truck, size: 14, color: AppColors.amber),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          context.t('cart.byTruck'),
+                          style: AppText.text(size: 13, weight: FontWeight.w500, color: AppColors.amber),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -563,7 +577,6 @@ class CartLineTile extends ConsumerWidget {
                       size: StepperSize.sm,
                       disabled: !enabled,
                       onChanged: (v) => cart.setQty(p.id, v),
-                      onRemove: () => cart.remove(p.id),
                     ),
                     const SizedBox(width: 8),
                     Expanded(

@@ -170,6 +170,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         EmptyState(
           icon: LucideIcons.notebookPen,
           title: context.t('account.noOrders'),
+          text: context.t('account.noOrdersText'),
           actions: [
             AppButton(
               label: context.t('account.sendList'),

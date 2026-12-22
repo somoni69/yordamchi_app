@@ -163,7 +163,12 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                           ),
                         ),
                       ),
-                      ...pagedProductSlivers(context, ref, _query),
+                      ...pagedProductSlivers(
+                        context,
+                        ref,
+                        _query,
+                        onSendList: _q.isNotEmpty ? () => context.go(AppRoutes.blankAdd(_q)) : null,
+                      ),
                     ],
                   ),
                 ),
@@ -281,8 +286,26 @@ class _SuggestPanel extends ConsumerWidget {
             )
           else if (!value.isLoading && items.isEmpty)
             Padding(
+              key: const ValueKey('suggest-empty'),
               padding: const EdgeInsets.all(16),
-              child: Text(context.t('catalog.emptyTitle'), style: AppText.text(size: 14.5, color: AppColors.ink3)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.t('search.none', {'q': q}), style: AppText.cardTitle.copyWith(fontSize: 15.5)),
+                  const SizedBox(height: 4),
+                  Text(context.t('search.noneHint'), style: AppText.bodySm),
+                  const SizedBox(height: 12),
+                  AppButton(
+                    label: context.t('search.toList', {'q': q.length > 24 ? '${q.substring(0, 23)}…' : q}),
+                    icon: LucideIcons.notebookPen,
+                    size: AppButtonSize.md,
+                    onPressed: () {
+                      FocusScope.of(context).unfocus();
+                      context.go(AppRoutes.blankAdd(q));
+                    },
+                  ),
+                ],
+              ),
             ),
           for (final p in items)
             _SuggestRow(

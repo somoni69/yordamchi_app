@@ -74,6 +74,7 @@ class Product {
     required this.basePrice,
     required this.unit,
     required this.isWeighted,
+    this.needsTruck,
     required this.inStock,
     required this.stock,
     required this.isActive,
@@ -105,6 +106,9 @@ class Product {
   final double basePrice;
   final String unit;
   final bool isWeighted;
+
+  /// Признак товара «нужна грузовая машина» (из нового API; на старом null → смотрим на раздел).
+  final bool? needsTruck;
   final bool inStock;
   final double stock;
   final bool isActive;
@@ -123,7 +127,7 @@ class Product {
   double get step => qtyStep(isWeighted, unit);
   double get minQty => qtyMin(isWeighted, unit);
   bool get hasDiscount => oldPrice != null && oldPrice! > price;
-  bool get isTruckDelivery => section?.truckDelivery ?? false;
+  bool get isTruckDelivery => needsTruck ?? (section?.truckDelivery ?? false);
 
   factory Product.fromJson(Json j) => Product(
     id: asString(j['id']),
@@ -143,6 +147,7 @@ class Product {
     basePrice: asDouble(j['basePrice'], asDouble(j['price'])),
     unit: asString(j['unit'], Units.pcs),
     isWeighted: asBool(j['isWeighted']),
+    needsTruck: j.containsKey('needsTruck') ? asBool(j['needsTruck']) : null,
     inStock: asBool(j['inStock'], true),
     stock: asDouble(j['stock']),
     isActive: asBool(j['isActive'], true),

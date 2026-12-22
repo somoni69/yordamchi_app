@@ -13,6 +13,7 @@ import '../../shared/widgets/icon3d.dart';
 import '../../shared/widgets/toast.dart';
 import '../requests/map_links.dart';
 import 'chat_selection_card.dart';
+import 'notify_buttons.dart';
 
 /// Пузырь сообщения: мои (IN) справа лапис, оператор/бот слева surface с подписью автора; время под пузырём.
 class ChatBubble extends StatelessWidget {
@@ -124,6 +125,7 @@ class ChatBubble extends StatelessWidget {
             key: const ValueKey('chat-close-hint'),
             style: AppText.text(size: 13, color: AppColors.ink2, height: 1.35),
           ),
+          const TelegramNotifyBlock(topSpacing: 8),
         ],
         if (requestId != null) ...[
           if (text != null && text.isNotEmpty) const SizedBox(height: 8),

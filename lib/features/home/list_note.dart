@@ -12,9 +12,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/delivery_prefs.dart';
 import '../../core/api/session.dart';
+import '../../core/audio/voice_service.dart';
 import '../../core/config.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
+import '../../core/storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/customer.dart';
 import '../../data/models/order.dart';
@@ -24,6 +26,26 @@ import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../chat/chat_controller.dart';
 import '../orders/orders_providers.dart';
+import 'contact_sheet.dart';
+
+/// Ключ черновика списка покупок в SharedPreferences.
+const String kListDraftKey = 'ydm.listDraft';
+
+/// Одна строка со знаком вопроса — вопрос оператору, а не список: заказ не создаём.
+bool isQuestionLine(String text) {
+  final t = text.trim();
+  return t.isNotEmpty && RegExp(r'\?\s*$').hasMatch(t) && !t.contains('\n');
+}
+
+/// Дописать строку в конец черновика, если такой там ещё нет (без учёта регистра).
+String appendDraftLine(String current, String line) {
+  final add = line.trim();
+  if (add.isEmpty) return current;
+  final lines = current.split('\n').map((l) => l.trim().toLowerCase()).toSet();
+  if (lines.contains(add.toLowerCase())) return current;
+  final base = current.trimRight();
+  return base.isEmpty ? add : '$base\n$add';
+}
 
 /// Источник фото для записки.
 enum NotePhotoSource { camera, gallery }
@@ -45,11 +67,24 @@ Future<List<String>> _defaultPicker(NotePhotoSource source, int limit) async {
   return xs.map((x) => x.path).toList();
 }
 
-/// «Записка» (бланк заказа): список текстом (строка — позиция) и/или фото записки, комментарий.
-/// При [sendViaChat] отправляется в чат как список (`POST /chat/messages`, `asList: true`) и
-/// открывает чат с оператором; иначе — напрямую `POST /lists`.
+/// «Записка» (бланк заказа): список текстом (строка — позиция), фото и/или голосовое, комментарий.
+/// Черновик сохраняется в SharedPreferences и не пропадает при закрытии шторки или смене вкладки.
+/// При [sendViaChat] отправляется в единый чат; если контакты/адрес ещё не указаны,
+/// после нажатия «Отправить» открывается шторка [showContactSheet].
 class ListNote extends ConsumerStatefulWidget {
-  const ListNote({super.key, this.photoPicker, this.onSent, this.sendViaChat = false});
+  const ListNote({
+    super.key,
+    this.photoPicker,
+    this.onSent,
+    this.sendViaChat = false,
+    this.initialAdd,
+    this.submitLabel,
+    this.showCommentButton = true,
+    this.navigateToChatOnSend = true,
+    this.savedAddresses = const [],
+    this.fallbackName,
+    this.fallbackPhone,
+  });
 
   /// Подмена выбора фото (тесты).
   final NotePhotoPicker? photoPicker;
@@ -57,8 +92,25 @@ class ListNote extends ConsumerStatefulWidget {
   /// После отправки (по умолчанию — переход в чат при [sendViaChat] или на экран заказа).
   final ValueChanged<OrderView>? onSent;
 
-  /// Отправлять бланк через чат (`POST /chat/messages`), чтобы он сразу появился в переписке.
+  /// Отправлять бланк через чат (`POST /lists` или `POST /chat/messages` для вопроса/голоса).
   final bool sendViaChat;
+
+  /// Строка из пустого поиска (`/blank?add=…`) — дописывается в черновик без дублей.
+  final String? initialAdd;
+
+  /// Подпись кнопки отправки (на первом экране — `start.send`).
+  final String? submitLabel;
+
+  /// Показывать кнопку «Комментарий» (на первом экране новичка скрыта, чтобы не отвлекать).
+  final bool showCommentButton;
+
+  /// Переходить на вкладку чата после отправки (false, если `ListNote` уже на вкладке чата).
+  final bool navigateToChatOnSend;
+
+  /// Сохранённые адреса из `ChatState`, если профиль ещё не обновился.
+  final List<Address> savedAddresses;
+  final String? fallbackName;
+  final String? fallbackPhone;
 
   @override
   ConsumerState<ListNote> createState() => _ListNoteState();
@@ -74,17 +126,135 @@ class _ListNoteState extends ConsumerState<ListNote> {
   final List<String> _photos = [];
   bool _showComment = false;
   bool _busy = false;
+  bool _recording = false;
+  int _recordSeconds = 0;
+  Timer? _recordTimer;
   String? _errorKey;
+  String? _lastAppliedAdd;
 
   /// Переопределённые получатель/адрес для текущего бланка (если пользователь нажал «Изменить»).
   _BlankDelivery? _deliveryOverride;
 
   @override
+  void initState() {
+    super.initState();
+    final prefs = ref.read(sharedPreferencesProvider);
+    final savedDraft = prefs.getString(kListDraftKey) ?? '';
+    var initial = savedDraft;
+    final add = widget.initialAdd?.trim() ?? '';
+    if (add.isNotEmpty) {
+      initial = appendDraftLine(initial, add);
+      _lastAppliedAdd = add;
+      if (initial != savedDraft) {
+        unawaited(prefs.setString(kListDraftKey, initial));
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _textFocus.requestFocus();
+      });
+    }
+    if (initial.isNotEmpty) {
+      _text.text = initial;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ListNote oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final add = widget.initialAdd?.trim() ?? '';
+    if (add.isNotEmpty && add != _lastAppliedAdd) {
+      _lastAppliedAdd = add;
+      final next = appendDraftLine(_text.text, add);
+      if (next != _text.text) {
+        _text.text = next;
+        _text.selection = TextSelection.collapsed(offset: next.length);
+        _persistDraft(next);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _textFocus.requestFocus();
+      });
+    }
+  }
+
+  void _persistDraft(String value) {
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (value.trim().isEmpty) {
+      unawaited(prefs.remove(kListDraftKey));
+    } else {
+      unawaited(prefs.setString(kListDraftKey, value));
+    }
+  }
+
+  @override
   void dispose() {
+    _recordTimer?.cancel();
     _text.dispose();
     _comment.dispose();
     _textFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _startVoice() async {
+    if (_busy || _recording) return;
+    FocusScope.of(context).unfocus();
+    unawaited(ref.read(voicePlayerProvider.notifier).stop());
+    final status = await ref.read(voiceRecorderProvider).start();
+    if (!mounted) return;
+    if (status == VoiceStartStatus.denied) {
+      showToast(context, context.t('app.account.chat.voiceDenied'), tone: ToastTone.error);
+      return;
+    }
+    if (status == VoiceStartStatus.failed) {
+      showToast(context, context.t('app.account.chat.voiceFailed'), tone: ToastTone.error);
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _recordSeconds = 0;
+      _errorKey = null;
+    });
+    _recordTimer?.cancel();
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_recording) return;
+      final next = _recordSeconds + 1;
+      setState(() => _recordSeconds = next);
+      if (next >= kMaxVoiceSeconds) {
+        showToast(context, context.t('app.account.chat.voiceLimit'));
+        unawaited(_stopVoice(toastOnShort: false));
+      }
+    });
+  }
+
+  Future<void> _cancelVoice() async {
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    if (mounted) {
+      setState(() {
+        _recording = false;
+        _recordSeconds = 0;
+      });
+    }
+    await ref.read(voiceRecorderProvider).cancel();
+  }
+
+  Future<(String, int)?> _stopVoice({bool toastOnShort = true}) async {
+    if (!_recording) return null;
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    final duration = _recordSeconds;
+    setState(() {
+      _recording = false;
+      _recordSeconds = 0;
+    });
+    final path = await ref.read(voiceRecorderProvider).stop();
+    if (!mounted) return null;
+    if (path == null || path.isEmpty || duration < 1) {
+      if (path != null && path.isNotEmpty) {
+        unawaited(File(path).delete().then((_) {}, onError: (_) {}));
+      }
+      if (toastOnShort) showToast(context, context.t('app.account.chat.voiceTooShort'));
+      return null;
+    }
+    return (path, duration);
   }
 
   Future<void> _editDelivery() async {
@@ -164,21 +334,59 @@ class _ListNoteState extends ConsumerState<ListNote> {
 
   Future<void> _submit() async {
     if (_busy) return;
+    final rec = _recording ? await _stopVoice(toastOnShort: false) : null;
+    if (!mounted) return;
     final text = _text.text.trim();
-    if (text.isEmpty && _photos.isEmpty) {
+    if (text.isEmpty && _photos.isEmpty && rec == null) {
       setState(() => _errorKey = 'note.empty');
       _textFocus.requestFocus();
       return;
     }
     FocusScope.of(context).unfocus();
+
+    final isQuestion = text.isNotEmpty && _photos.isEmpty && isQuestionLine(text);
+    final sendViaChat = widget.sendViaChat && widget.onSent == null;
+
+    var d = _deliveryOverride;
+    final profile = ref.read(sessionProvider);
+    final prefs = ref.read(deliveryPrefsProvider);
+
+    // ТЗ от 22.12.2026: если контакты/адрес ещё не заполнены — спрашиваем их шторкой после «Отправить».
+    // Закрыли шторку — черновик списка остаётся на месте.
+    if (sendViaChat && d == null) {
+      final hasOverrideEnough = isContactKnown(
+        profile,
+        fallbackName: widget.fallbackName ?? prefs.name,
+        fallbackPhone: widget.fallbackPhone ?? prefs.phone,
+        fallbackAddresses: widget.savedAddresses,
+        needAddress: !isQuestion,
+      );
+      if (!hasOverrideEnough) {
+        final res = await showContactSheet(
+          context,
+          needAddress: !isQuestion,
+          initialName: widget.fallbackName ?? profile?.name ?? prefs.name,
+          initialPhone: widget.fallbackPhone ?? profile?.effectivePhoneFormatted ?? prefs.phone,
+          savedAddresses: widget.savedAddresses,
+        );
+        if (res == null || !mounted) {
+          if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
+          return;
+        }
+        d = _BlankDelivery(
+          name: res.name,
+          phone: res.phone,
+          addressId: res.addressId,
+          newAddress: res.newAddress,
+        );
+      }
+    }
+
     setState(() {
       _busy = true;
       _errorKey = null;
     });
     try {
-      final d = _deliveryOverride;
-      final profile = ref.read(sessionProvider);
-      final prefs = ref.read(deliveryPrefsProvider);
       final chosenId = d != null ? d.addressId : profile?.defaultAddress?.id;
       final newDraft = d?.newAddress;
       final newAddrText = newDraft != null ? newDraft.resolvedText(context) : (chosenId == null ? prefs.address : null);
@@ -186,34 +394,72 @@ class _ListNoteState extends ConsumerState<ListNote> {
       final lat = newDraft != null && newDraft.hasPoint ? newDraft.point!.lat : null;
       final lng = newDraft != null && newDraft.hasPoint ? newDraft.point!.lng : null;
 
-      if (widget.sendViaChat && widget.onSent == null) {
-        // ТЗ v2: POST /lists кладёт список прямо в единый чат и принимает addressId / новый адрес / контакты.
-        await ref.read(listsRepoProvider).sendList(
-          text: text,
-          comment: _showComment ? _comment.text : null,
-          photos: List.of(_photos),
-          name: d?.name,
-          phone: d?.phone,
-          addressId: chosenId,
-          address: chosenId == null ? newAddrText : null,
-          landmark: chosenId == null ? newLandmark : null,
-          lat: chosenId == null ? lat : null,
-          lng: chosenId == null ? lng : null,
-        );
-        if (!mounted) return;
-        setState(() {
+      if (sendViaChat) {
+        if (d != null) {
+          unawaited(
+            ref.read(deliveryPrefsProvider.notifier).save(
+              name: d.name,
+              phone: d.phone,
+              address: chosenId == null ? newAddrText : null,
+              landmark: chosenId == null ? newLandmark : null,
+            ),
+          );
+        }
+
+        // 1) Список/фото → POST /lists; 2) Вопрос со знаком «?» (без фото) или чистое голосовое → POST /chat/messages.
+        if ((text.isNotEmpty && !isQuestion) || _photos.isNotEmpty) {
+          await ref.read(listsRepoProvider).sendList(
+            text: text,
+            comment: _showComment ? _comment.text : null,
+            photos: List.of(_photos),
+            name: d?.name,
+            phone: d?.phone,
+            addressId: chosenId,
+            address: chosenId == null ? newAddrText : null,
+            landmark: chosenId == null ? newLandmark : null,
+            lat: chosenId == null ? lat : null,
+            lng: chosenId == null ? lng : null,
+          );
+          if (!mounted) return;
           _text.clear();
+          _persistDraft('');
           _comment.clear();
           _photos.clear();
           _showComment = false;
+        } else if (d != null) {
+          final addrInput = chosenId == null ? newDraft?.toInput(context, isDefault: true) : null;
+          await ref.read(chatControllerProvider.notifier).start(
+            name: d.name,
+            phone: d.phone,
+            address: addrInput,
+          );
+        }
+
+        if (isQuestion || rec != null) {
+          await ref.read(chatControllerProvider.notifier).send(
+            text: isQuestion ? text : null,
+            voicePath: rec?.$1,
+            voiceDuration: rec?.$2,
+          );
+          if (!mounted) return;
+          if (isQuestion) {
+            _text.clear();
+            _persistDraft('');
+          }
+        }
+
+        if (!mounted) return;
+        setState(() {
           _deliveryOverride = null;
           _busy = false;
         });
         ref.invalidate(lastOrderProvider);
         ref.invalidate(chatControllerProvider);
         unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
-        showToast(context, context.t('app.account.chat.listSent'), tone: ToastTone.success);
-        context.go(AppRoutes.home);
+        if (!isQuestion) {
+          showToast(context, context.t('app.account.chat.listSent'), tone: ToastTone.success);
+        }
+        if (widget.navigateToChatOnSend) context.go(AppRoutes.home);
       } else {
         final order = await ref
             .read(listsRepoProvider)
@@ -221,6 +467,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
         if (!mounted) return;
         setState(() {
           _text.clear();
+          _persistDraft('');
           _comment.clear();
           _photos.clear();
           _showComment = false;
@@ -237,6 +484,8 @@ class _ListNoteState extends ConsumerState<ListNote> {
       if (!mounted) return;
       setState(() => _busy = false);
       showToast(context, errorText(e), tone: ToastTone.error);
+    } finally {
+      if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
     }
   }
 
@@ -307,7 +556,8 @@ class _ListNoteState extends ConsumerState<ListNote> {
                         style: noteStyle,
                         strutStyle: StrutStyle(fontSize: _fontSize, height: _line / _fontSize, forceStrutHeight: true),
                         cursorColor: AppColors.lapis,
-                        onChanged: (_) {
+                        onChanged: (v) {
+                          _persistDraft(v);
                           if (_errorKey != null) setState(() => _errorKey = null);
                         },
                         decoration: InputDecoration(
@@ -343,7 +593,16 @@ class _ListNoteState extends ConsumerState<ListNote> {
                       ],
                     ),
                   ),
-                if (_showComment)
+                if (_recording)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: _NoteRecordingBar(
+                      seconds: _recordSeconds,
+                      onCancel: _cancelVoice,
+                      onStop: () => unawaited(_submit()),
+                    ),
+                  ),
+                if (widget.showCommentButton && _showComment)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                     child: TextField(
@@ -392,31 +651,31 @@ class _ListNoteState extends ConsumerState<ListNote> {
                             label: context.t('note.photo'),
                             icon: LucideIcons.camera,
                             variant: AppButtonVariant.outline,
+                            size: AppButtonSize.md,
                             expand: true,
                             onPressed: _busy || _photosLeft <= 0 ? null : _choosePhotos,
                           );
-                          final comment = AppButton(
-                            label: context.t('note.addComment'),
-                            icon: LucideIcons.messageSquarePlus,
-                            variant: AppButtonVariant.ghost,
+                          final voice = AppButton(
+                            key: const ValueKey('list-note-voice'),
+                            label: context.t('note.voice'),
+                            icon: LucideIcons.mic,
+                            variant: AppButtonVariant.outline,
+                            size: AppButtonSize.md,
                             expand: true,
-                            onPressed: _busy ? null : () => setState(() => _showComment = true),
+                            onPressed: _busy || _recording ? null : _startVoice,
                           );
-                          if (_showComment) return photo;
-                          // На узких экранах и с крупным системным шрифтом подписи
-                          // не помещаются в две колонки, поэтому кнопки идут друг под другом.
                           final scale = MediaQuery.textScalerOf(context).scale(1);
-                          if (box.maxWidth < 360 * scale) {
+                          if (box.maxWidth < 300 * scale) {
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [photo, const SizedBox(height: 8), comment],
+                              children: [photo, const SizedBox(height: 8), voice],
                             );
                           }
                           return Row(
                             children: [
                               Expanded(child: photo),
                               const SizedBox(width: 8),
-                              Expanded(child: comment),
+                              Expanded(child: voice),
                             ],
                           );
                         },
@@ -424,13 +683,24 @@ class _ListNoteState extends ConsumerState<ListNote> {
                       const SizedBox(height: 10),
                       AppButton(
                         key: const ValueKey('list-note-submit'),
-                        label: context.t('note.submit'),
+                        label: widget.submitLabel ?? context.t('note.submit'),
                         icon: LucideIcons.sendHorizontal,
                         size: AppButtonSize.lg,
                         expand: true,
                         loading: _busy,
                         onPressed: _submit,
                       ),
+                      if (widget.showCommentButton && !_showComment) ...[
+                        const SizedBox(height: 6),
+                        AppButton(
+                          label: context.t('note.addComment'),
+                          icon: LucideIcons.messageSquarePlus,
+                          variant: AppButtonVariant.ghost,
+                          size: AppButtonSize.md,
+                          expand: true,
+                          onPressed: _busy ? null : () => setState(() => _showComment = true),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -752,6 +1022,61 @@ class _SavedDeliveryBanner extends ConsumerWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _NoteRecordingBar extends StatelessWidget {
+  const _NoteRecordingBar({required this.seconds, required this.onCancel, required this.onStop});
+
+  final int seconds;
+  final VoidCallback onCancel;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('list-note-recording-bar'),
+      padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface2,
+        borderRadius: BorderRadius.circular(AppRadii.button),
+      ),
+      child: Row(
+        children: [
+          AppIconButton(
+            icon: LucideIcons.trash2,
+            tooltip: context.t('note.voiceRemove'),
+            variant: AppButtonVariant.danger,
+            onPressed: onCancel,
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 9,
+            height: 9,
+            decoration: const BoxDecoration(color: AppColors.pomegranate, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Text(formatDuration(seconds), style: tabular(AppText.text(size: 15, weight: FontWeight.w700, color: AppColors.ink))),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.t('note.voiceSpeak'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.text(size: 14, color: AppColors.ink2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          AppButton(
+            label: context.t('note.voiceStop'),
+            icon: LucideIcons.square,
+            size: AppButtonSize.sm,
+            variant: AppButtonVariant.outline,
+            onPressed: onStop,
+          ),
+        ],
       ),
     );
   }

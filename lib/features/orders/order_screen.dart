@@ -16,6 +16,7 @@ import '../../data/models/section.dart';
 import '../../data/repositories/lists_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
+import '../chat/notify_buttons.dart';
 import '../profile/profile_widgets.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
@@ -207,7 +208,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
         ],
       ),
       gap,
-      if (o.status.isCollecting) ...[const CollectingBanner(), gap],
+      if (o.status.isCollecting) ...[CollectingBanner(hasDraftItems: visibleItems.isNotEmpty, answer: o.answer), gap],
+      if (!o.status.isFinished) ...[const TelegramNotifyBlock(card: true), gap],
       if (o.status == OrderStatus.awaitingClient) ...[
         SelectionReadyCard(total: o.total, onTap: () => context.push(AppRoutes.selection(o.token))),
         gap,
@@ -224,7 +226,9 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
         ),
       gap,
       SectionCard(
-        title: visibleItems.isNotEmpty ? context.t('order.items') : context.t('order.yourList'),
+        title: visibleItems.isEmpty
+            ? context.t('order.yourList')
+            : (o.status.isCollecting ? context.t('order.itemsSoFar') : context.t('order.items')),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -244,29 +248,40 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                 ]
               else
                 for (var i = 0; i < visibleItems.length; i++) ...[if (i > 0) const Divider(height: 1), _OrderItemRow(item: visibleItems[i])]
-            else if ((o.listText ?? '').trim().isNotEmpty)
+            else if ((o.listText ?? '').trim().isNotEmpty && !(o.status.isCollecting && o.notFound.isNotEmpty))
               ListTextNote(text: o.listText!.trim()),
             if (o.listPhotos.isNotEmpty) ...[const SizedBox(height: 12), PhotoStrip(urls: o.listPhotos)],
             if ((o.listComment ?? '').trim().isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '${context.t('note.comment')}: ',
-                      style: AppText.text(size: 14, weight: FontWeight.w500, color: AppColors.ink2),
-                    ),
-                    TextSpan(text: o.listComment!.trim()),
-                  ],
+              Container(
+                key: const ValueKey('order-list-comment'),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface2,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                style: AppText.text(size: 14, color: AppColors.ink2, height: 1.4),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${context.t('order.comment')}: ',
+                        style: AppText.text(size: 14.5, weight: FontWeight.w600, color: AppColors.ink),
+                      ),
+                      TextSpan(text: o.listComment!.trim()),
+                    ],
+                  ),
+                  style: AppText.text(size: 14.5, color: AppColors.ink, height: 1.4),
+                ),
               ),
             ],
-            if (o.notFound.isNotEmpty) ...[
+            if (o.notFound.isNotEmpty && o.status.isCollecting) ...[
+              if (visibleItems.isNotEmpty || o.listPhotos.isNotEmpty) const SizedBox(height: 12),
+              _PendingLinesBlock(items: o.notFound),
+            ] else if (o.notFound.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
                 '${context.t('order.notFound')}: ${o.notFound.map((i) => i.sourceLine ?? i.name ?? '').where((s) => s.isNotEmpty).join(', ')}',
-                style: AppText.text(size: 14, color: AppColors.ink3, height: 1.4),
+                style: AppText.text(size: 14, color: AppColors.ink2, height: 1.4),
               ),
             ],
           ],
@@ -399,12 +414,19 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   }
 }
 
-/// Лаписный баннер «Собираем ваш список» со спиннером.
+/// Лаписный баннер «Подбираем товары» со спиннером.
 class CollectingBanner extends StatelessWidget {
-  const CollectingBanner({super.key});
+  const CollectingBanner({super.key, this.hasDraftItems = false, this.answer});
+
+  /// Есть уже найденные позиции: показываем честное пояснение про предварительный расчёт.
+  final bool hasDraftItems;
+
+  /// «Ответим примерно за 15 минут» или когда откроемся (из `OrderView.answer`).
+  final String? answer;
 
   @override
   Widget build(BuildContext context) {
+    final answerText = (answer ?? '').trim();
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(color: AppColors.lapis, borderRadius: BorderRadius.circular(24)),
@@ -417,13 +439,79 @@ class CollectingBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(context.t('order.collecting'), style: AppText.sectionTitle.copyWith(color: Colors.white)),
+                if (answerText.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    answerText,
+                    key: const ValueKey('order-answer-time'),
+                    style: AppText.text(size: 15.5, weight: FontWeight.w600, color: Colors.white, height: 1.35),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Text(
-                  context.t('order.collectingText'),
-                  style: AppText.text(size: 15, color: Colors.white.withValues(alpha: 0.82), height: 1.4),
+                  context.t(hasDraftItems ? 'order.draftNote' : 'order.collectingText'),
+                  style: AppText.text(size: 15, color: Colors.white.withValues(alpha: 0.9), height: 1.4),
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Строки без уверенного товара во время подбора: как написал клиент, без чужого товара и цены.
+class _PendingLinesBlock extends StatelessWidget {
+  const _PendingLinesBlock({required this.items});
+
+  final List<OrderItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('order-pending-lines'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface2,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var idx = 0; idx < items.length; idx++) ...[
+            if (idx > 0) const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    items[idx].sourceLine ?? items[idx].name ?? '',
+                    style: AppText.text(size: 15.5, weight: FontWeight.w600, color: AppColors.ink, height: 1.3),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.amberSoft,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                    ),
+                    child: Text(
+                      context.t('order.operatorPicks'),
+                      style: AppText.text(size: 13, weight: FontWeight.w600, color: AppColors.amber, height: 1.2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            context.t('order.pendingHint'),
+            style: AppText.text(size: 13.5, color: AppColors.ink2, height: 1.35),
           ),
         ],
       ),
@@ -538,8 +626,17 @@ class _OrderItemRow extends StatelessWidget {
                   i.displayName,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.text(size: 15, weight: FontWeight.w500, height: 1.3),
+                  style: AppText.text(size: 15.5, weight: FontWeight.w600, height: 1.3),
                 ),
+                if ((i.sourceLine ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    context.t('order.youWrote', {'line': i.sourceLine}),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.text(size: 13.5, color: AppColors.ink2, height: 1.3),
+                  ),
+                ],
                 const SizedBox(height: 2),
                 Text.rich(
                   TextSpan(

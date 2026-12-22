@@ -263,6 +263,7 @@ class OrderView {
     this.confirmedAt,
     this.deliveredAt,
     this.timeline = const [],
+    this.answer,
     this.can = const OrderCan(),
     this.courierName,
     this.courierPhone,
@@ -318,6 +319,9 @@ class OrderView {
   final DateTime? confirmedAt;
   final DateTime? deliveredAt;
   final List<TimelineStep> timeline;
+
+  /// Пока оператор подбирает: «Ответим примерно за 15 минут» или когда откроемся (у старого API нет).
+  final String? answer;
   final OrderCan can;
   final String? courierName;
   final String? courierPhone;
@@ -370,6 +374,7 @@ class OrderView {
     confirmedAt: asDate(j['confirmedAt']),
     deliveredAt: asDate(j['deliveredAt']),
     timeline: asList(j['timeline'], TimelineStep.fromJson),
+    answer: asStringOrNull(j['answer']),
     can: OrderCan.fromJson(asMap(j['can'])),
     courierName: asStringOrNull(asMapOrNull(j['courier'])?['name']),
     courierPhone: asStringOrNull(asMapOrNull(j['courier'])?['phone']),

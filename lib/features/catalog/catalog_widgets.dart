@@ -423,6 +423,7 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
   }
 
   if (data.items.isEmpty) {
+    final searchQ = (query.q ?? '').trim();
     return [
       SliverFillRemaining(
         hasScrollBody: false,
@@ -430,12 +431,12 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
           child: EmptyState(
             icon: LucideIcons.searchX,
             title: context.t('catalog.emptyTitle'),
-            text: context.t('catalog.emptyText'),
+            text: searchQ.isNotEmpty ? context.t('catalog.emptySearch', {'q': searchQ}) : context.t('catalog.emptyText'),
             actions: [
               AppButton(
                 label: context.t('catalog.sendList'),
                 icon: LucideIcons.notebookPen,
-                onPressed: onSendList ?? () => context.go(AppRoutes.blank),
+                onPressed: onSendList ?? () => context.go(searchQ.isNotEmpty ? AppRoutes.blankAdd(searchQ) : AppRoutes.blank),
               ),
             ],
           ),

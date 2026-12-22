@@ -11,6 +11,24 @@ import 'app_text_field.dart';
 import 'icon3d.dart';
 import 'toast.dart';
 
+/// Слова, которые есть в любом адресе Душанбе и не говорят курьеру, куда ехать.
+/// Зеркало `apps/api/src/modules/customers/address-text.ts`.
+const Set<String> _tooGeneralAddressWords = {
+  'таджикистан', 'таджикистон', 'тажикистан', 'тоҷикистон', 'точикистон', 'тожикистон',
+  'tajikistan', 'tadjikistan', 'tadzhikistan', 'tojikiston',
+  'душанбе', 'душанбеи', 'dushanbe',
+  'республика', 'респ', 'ҷумҳурии', 'чумхурии', 'ҷумҳурӣ', 'рт', 'rt', 'tj',
+  'город', 'г', 'гор', 'шаҳр', 'шахр', 'шаҳри', 'шахри', 'ш', 'city',
+  'центр', 'центре', 'марказ', 'маркази',
+};
+
+/// В адресе только страна или город («Tajikistan», «г. Душанбе») — курьер по такому не приедет.
+bool isVagueAddress(String text) {
+  final words = text.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty && !_tooGeneralAddressWords.contains(w));
+  final rest = words.join();
+  return rest.length < 3 || !RegExp(r'\p{L}', unicode: true).hasMatch(rest);
+}
+
 /// Вариант метки адреса: «Дом», «Работа», своя подпись или без метки.
 enum AddressLabelPreset { none, home, work, other }
 
@@ -92,26 +110,25 @@ class AddressDraft {
     AddressLabelPreset.other => customLabel.trim().isEmpty ? null : customLabel.trim(),
   };
 
-  /// Итоговый текст адреса: введённый текст или «Моё местоположение» (если указана только точка).
+  /// Итоговый текст адреса: введённый текст, «Моё местоположение» (только точка) или ориентир.
   String resolvedText(BuildContext context) {
     final t = text.trim();
     if (t.isNotEmpty) return t;
     if (hasPoint) return context.t('address.myLocation');
-    return '';
+    return landmark.trim();
   }
 
-  /// Проверка по правилам сервера (`cleanAddress`): нужен текст ≥ 3 символов или точка.
+  /// Проверка по правилам сервера (`cleanAddress` + `isVagueAddress`):
+  /// нужна улица, ориентир или точка — одного города мало.
   String? validate(BuildContext context, {bool requireCustomLabel = true}) {
     if (requireCustomLabel && preset == AddressLabelPreset.other && customLabel.trim().isEmpty) {
       return context.t('address.errLabel');
     }
+    if (hasPoint || !isVagueAddress(landmark)) return null;
     final t = text.trim();
-    if (t.isEmpty) {
-      return hasPoint ? null : context.t('address.errNeed');
-    }
-    if (isPointOnlyText(t) && !hasPoint) return context.t('address.errNeed');
-    if (t.length < 3) return context.t('address.errTextShort');
-    return null;
+    if (t.isEmpty) return context.t('address.errNeed');
+    if (isPointOnlyText(t)) return context.t('address.errNeed');
+    return isVagueAddress(t) ? context.t('address.errVague') : null;
   }
 
   AddressInput toInput(BuildContext context, {bool? isDefault}) => AddressInput(

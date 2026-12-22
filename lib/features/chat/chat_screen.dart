@@ -24,6 +24,8 @@ import '../../data/repositories/lists_repo.dart';
 import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
+import '../home/contact_sheet.dart';
+import '../home/list_note.dart';
 import '../orders/orders_providers.dart';
 import 'chat_controller.dart';
 import 'chat_widgets.dart';
@@ -69,9 +71,9 @@ class ChatScreen extends ConsumerWidget {
             child: ErrorView(error: e, onRetry: () => ref.invalidate(chatControllerProvider)),
           ),
         ),
-        data: (s) => (s.started && !s.needsOnboarding)
-            ? _ChatBody(state: s, isRootTab: isRootTab)
-            : _StartForm(state: s, isRootTab: isRootTab),
+        data: (s) => (isRootTab && (!s.started || s.needsOnboarding) && s.messages.isEmpty)
+            ? _ListStartView(state: s)
+            : _ChatBody(state: s, isRootTab: isRootTab),
       ),
     );
   }
@@ -150,184 +152,55 @@ class _ChatTitle extends StatelessWidget {
   }
 }
 
-/// Форма знакомства (ТЗ v2): имя, телефон без SMS и адрес (метка, текст, ориентир, точка на карте).
-/// Сохраняется один раз в профиль через `POST /chat/start`, чтобы подставляться в каждый заказ.
-class _StartForm extends ConsumerStatefulWidget {
-  const _StartForm({required this.state, required this.isRootTab});
+/// Первый экран для нового посетителя (ТЗ от 22.12.2026): сначала поле списка,
+/// телефон/адрес/имя спрашивает шторка снизу после нажатия «Отправить».
+class _ListStartView extends ConsumerWidget {
+  const _ListStartView({required this.state});
 
   final ChatState state;
-  final bool isRootTab;
 
   @override
-  ConsumerState<_StartForm> createState() => _StartFormState();
-}
-
-class _StartFormState extends ConsumerState<_StartForm> {
-  late final TextEditingController _name;
-  late final TextEditingController _phone;
-  late AddressDraft _address;
-  String? _addressError;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final p = ref.read(sessionProvider);
-    final prefs = ref.read(deliveryPrefsProvider);
-    _name = TextEditingController(text: widget.state.name ?? p?.name ?? prefs.name ?? '');
-    final knownPhone = (p?.effectivePhoneFormatted ?? '').isNotEmpty
-        ? p!.effectivePhoneFormatted
-        : (widget.state.phone ?? prefs.phone);
-    _phone = TextEditingController(text: knownPhone != null && knownPhone.isNotEmpty ? phoneMask(knownPhone) : '+992 ');
-    final savedAddr = p?.defaultAddress ?? widget.state.addresses.firstOrNull;
-    _address = AddressDraft(
-      text: savedAddr?.text ?? prefs.address ?? '',
-      landmark: savedAddr?.landmark ?? prefs.landmark ?? '',
-    );
-  }
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _phone.dispose();
-    super.dispose();
-  }
-
-  Future<void> _start() async {
-    final profile = ref.read(sessionProvider);
-    final hasVerifiedPhone = profile?.hasPhone ?? false;
-    final hasOrderPhone = profile?.hasOrderPhone ?? false;
-    final hasSavedAddress = (profile?.addresses.isNotEmpty ?? false) || widget.state.addresses.isNotEmpty;
-    final name = _name.text.trim();
-    final needContact = !hasOrderPhone || (profile?.name ?? '').trim().isEmpty;
-
-    if (needContact && (name.length < 2 || (!hasVerifiedPhone && !phoneValid(_phone.text)))) {
-      showToast(context, context.t('chat.startError'), tone: ToastTone.error);
-      return;
-    }
-
-    if (!hasSavedAddress) {
-      final addrErr = _address.validate(context);
-      if (addrErr != null) {
-        setState(() => _addressError = addrErr);
-        showToast(context, addrErr, tone: ToastTone.error);
-        return;
-      }
-    }
-
-    setState(() {
-      _busy = true;
-      _addressError = null;
-    });
-    try {
-      final addressInput = hasSavedAddress ? null : _address.toInput(context, isDefault: true);
-      final resolvedAddress = addressInput?.text;
-      final resolvedLandmark = addressInput?.landmark;
-      await ref.read(chatControllerProvider.notifier).start(
-        name: name.isEmpty ? null : name,
-        phone: hasVerifiedPhone && !phoneValid(_phone.text) ? null : _phone.text,
-        address: addressInput,
-      );
-      await ref.read(deliveryPrefsProvider.notifier).save(
-        name: name.isEmpty ? null : name,
-        phone: phoneValid(_phone.text) ? _phone.text : profile?.effectivePhone,
-        address: resolvedAddress,
-        landmark: resolvedLandmark,
-      );
-    } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final profile = ref.watch(sessionProvider);
-    final hasVerifiedPhone = profile?.hasPhone ?? false;
-    final hasOrderPhone = profile?.hasOrderPhone ?? false;
-    final hasName = (profile?.name ?? '').trim().isNotEmpty;
-    final showContact = !hasOrderPhone || !hasName;
-    final hasSavedAddress = (profile?.addresses.isNotEmpty ?? false) || widget.state.addresses.isNotEmpty;
+  Widget build(BuildContext context, WidgetRef ref) {
     final deliveryFee = ref.watch(publicSettingsProvider).value?.deliveryFee;
-    final bottomPad = 20.0 + MediaQuery.paddingOf(context).bottom;
+    final lang = context.lang.code;
+    final bottomPad = 24.0 + MediaQuery.paddingOf(context).bottom;
 
-    return LayoutBuilder(
-      builder: (context, c) => SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPad),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: (c.maxHeight - 20 - bottomPad).clamp(0, double.infinity)),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _ChatHowItWorksCard(deliveryFee: deliveryFee),
-              const SizedBox(height: 18),
-              Text(context.t('chat.hello'), style: AppText.note.copyWith(height: 1.1)),
-              const SizedBox(height: 8),
-              Text(context.t('chat.intro'), style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45)),
-              const SizedBox(height: 4),
-              Text(context.t('app.account.chat.onboardNoSms'), style: AppText.hint),
-              const SizedBox(height: 18),
-              if (showContact) ...[
-                AppTextField(
-                  controller: _name,
-                  label: context.t('chat.name'),
-                  enabled: !_busy,
-                  maxLength: 80,
-                  textCapitalization: TextCapitalization.words,
-                  autofillHints: const [AutofillHints.name],
-                  textInputAction: TextInputAction.next,
-                ),
-                const SizedBox(height: 14),
-                AppTextField(
-                  controller: _phone,
-                  label: context.t('chat.phone'),
-                  enabled: !_busy && !hasVerifiedPhone,
-                  keyboardType: TextInputType.phone,
-                  autofillHints: const [AutofillHints.telephoneNumber],
-                  inputFormatters: [PhoneInputFormatter()],
-                  style: tabular(AppText.input),
-                  textInputAction: hasSavedAddress ? TextInputAction.done : TextInputAction.next,
-                  onSubmitted: hasSavedAddress ? (_) => _start() : null,
-                ),
-                const SizedBox(height: 14),
-              ],
-              if (!hasSavedAddress) ...[
-                AddressFields(
-                  value: _address,
-                  error: _addressError,
-                  enabled: !_busy,
-                  onChanged: (d) => setState(() {
-                    _address = d;
-                    if (_addressError != null) _addressError = null;
-                  }),
-                  onSubmitted: _start,
-                ),
-                const SizedBox(height: 20),
-              ] else if (showContact)
-                const SizedBox(height: 6),
-              AppButton(
-                label: context.t('chat.start'),
-                size: AppButtonSize.lg,
-                icon: LucideIcons.messageCircle,
-                expand: true,
-                loading: _busy,
-                onPressed: _start,
-              ),
-              const SizedBox(height: 8),
-              AppButton(
-                label: context.t('app.account.chat.fillBlank'),
-                icon: LucideIcons.notebookPen,
-                variant: AppButtonVariant.ghost,
-                size: AppButtonSize.md,
-                expand: true,
-                onPressed: _busy ? null : () => context.go(AppRoutes.blank),
-              ),
-            ],
+    return SingleChildScrollView(
+      key: const ValueKey('chat-list-start'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, bottomPad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(context.t('start.title'), style: AppText.pageTitle),
+          const SizedBox(height: 10),
+          ListNote(
+            sendViaChat: true,
+            showCommentButton: false,
+            navigateToChatOnSend: false,
+            submitLabel: context.t('start.send'),
+            savedAddresses: state.addresses,
+            fallbackName: state.name,
+            fallbackPhone: state.phone,
           ),
-        ),
+          const SizedBox(height: 12),
+          Text(
+            deliveryFee != null ? context.t('start.note', {'fee': money(deliveryFee, lang)}) : context.t('start.notePay'),
+            textAlign: TextAlign.center,
+            style: AppText.bodySm,
+          ),
+          const SizedBox(height: 4),
+          AppButton(
+            label: context.t('start.catalog'),
+            trailingIcon: LucideIcons.chevronRight,
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.md,
+            expand: true,
+            onPressed: () => context.go(AppRoutes.catalog),
+          ),
+          const SizedBox(height: 16),
+          _ChatHowItWorksCard(deliveryFee: deliveryFee),
+        ],
       ),
     );
   }
@@ -519,10 +392,36 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     }
   }
 
+  Future<bool> _ensureContact() async {
+    final profile = ref.read(sessionProvider);
+    final s = widget.state;
+    if (isContactKnown(
+      profile,
+      fallbackName: s.name,
+      fallbackPhone: s.phone,
+      needAddress: false,
+    )) {
+      return true;
+    }
+    final res = await showContactSheet(
+      context,
+      needAddress: false,
+      initialName: s.name ?? profile?.name,
+      initialPhone: s.phone ?? profile?.effectivePhoneFormatted,
+      submitLabel: context.t('chat.send'),
+    );
+    if (res == null || !mounted) return false;
+    await ref.read(chatControllerProvider.notifier).start(name: res.name, phone: res.phone);
+    await ref.read(deliveryPrefsProvider.notifier).save(name: res.name, phone: res.phone);
+    return mounted;
+  }
+
   Future<void> _send() async {
     if (!_canSend) return;
     setState(() => _busy = true);
     try {
+      final ok = await _ensureContact();
+      if (!ok || !mounted) return;
       final r = await ref
           .read(chatControllerProvider.notifier)
           .send(text: _text.text, photos: _photos.map((f) => f.path).toList());
@@ -609,6 +508,8 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     }
     setState(() => _busy = true);
     try {
+      final ok = await _ensureContact();
+      if (!ok || !mounted) return;
       await ref.read(chatControllerProvider.notifier).send(voicePath: path, voiceDuration: duration);
       if (!mounted) return;
       _scrollToBottom();

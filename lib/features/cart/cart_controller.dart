@@ -25,6 +25,7 @@ Json productSnapshot(Product p) => {
   'basePrice': p.basePrice,
   'unit': p.unit,
   'isWeighted': p.isWeighted,
+  if (p.needsTruck != null) 'needsTruck': p.needsTruck,
   'inStock': p.inStock,
   'stock': p.stock,
   'isActive': p.isActive,

@@ -27,7 +27,10 @@ import 'list_note.dart';
 /// Главная: шапка (знак), рекламный баннер, плитки разделов, «записка» со списком,
 /// поиск, последний заказ, акции, новинки, категории, популярное, «Как это работает».
 class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.initialAdd});
+
+  /// Слово, перенесённое из пустого поиска (`/blank?add=…`).
+  final String? initialAdd;
 
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(bannersProvider);
@@ -71,7 +74,7 @@ class HomeScreen extends ConsumerWidget {
             const _SectionsSection(),
             Padding(
               padding: const EdgeInsets.fromLTRB(AppSpacing.page, 18, AppSpacing.page, 0),
-              child: _Hero(settings: settings),
+              child: _Hero(settings: settings, initialAdd: initialAdd),
             ),
             const SizedBox(height: 18),
             const Padding(
@@ -96,9 +99,10 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.settings});
+  const _Hero({required this.settings, this.initialAdd});
 
   final PublicSettings? settings;
+  final String? initialAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +134,7 @@ class _Hero extends StatelessWidget {
           InfoBox.amber(icon: LucideIcons.moon, text: context.t('app.flow.home.offHours', {'when': when})),
         ],
         const SizedBox(height: 18),
-        const ListNote(sendViaChat: true),
+        ListNote(sendViaChat: true, initialAdd: initialAdd),
         const SizedBox(height: 16),
         _TrustRow(deliveryFee: settings?.deliveryFee),
       ],

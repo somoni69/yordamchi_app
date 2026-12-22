@@ -362,49 +362,56 @@ void main() {
     expect(find.byTooltip('Прикрепить фото'), findsOneWidget);
   });
 
-  testWidgets('ChatScreen not started: start form asks name, phone, address, landmark and saves them', (tester) async {
-    useNarrowPhone(tester, height: 900);
+  testWidgets('ChatScreen not started: list first, then contact sheet asks phone, address, landmark, name and saves them', (tester) async {
+    useNarrowPhone(tester, height: 1000);
     final env = await TestEnv.create();
     final state = ChatState.fromJson({'started': false, 'messages': [], 'work': {'isOpen': true}});
     final chatRepo = _TrackingChatRepo(env.store, state);
     final profileRepo = _TrackingProfileRepo(env.store);
+    final listsRepo = _StartListsRepo(ApiClient(env.store));
 
     await tester.pumpWidget(env.app(
       const ChatScreen(isRootTab: true),
       profileRepo: profileRepo,
       overrides: [
         chatRepoProvider.overrideWithValue(chatRepo),
+        listsRepoProvider.overrideWithValue(listsRepo),
         chatMessageStreamProvider.overrideWith((ref) => const Stream<ChatMessage>.empty()),
       ],
     ));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Салом! Чем помочь?'), findsOneWidget);
-    expect(find.text('Имя'), findsOneWidget);
-    expect(find.text('Телефон'), findsOneWidget);
-    expect(find.text('Адрес'), findsOneWidget);
-    expect(find.text('Ориентир'), findsOneWidget);
-    expect(find.text('Начать чат'), findsOneWidget);
-    expect(find.text('Написать список'), findsOneWidget);
+    expect(find.text('Что вам привезти?'), findsOneWidget);
+    expect(find.text('Отправить'), findsOneWidget);
     expect(find.text('Как это работает'), findsOneWidget);
     expect(find.text('Оператор на связи'), findsOneWidget);
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), 'Фарход');
-    await tester.enterText(fields.at(1), '901234567');
-    await tester.enterText(fields.at(2), 'ул. Рудаки 10, кв 5');
-    await tester.enterText(fields.at(3), 'возле парка');
-    await tester.ensureVisible(find.text('Начать чат'));
+    await tester.enterText(find.byKey(const ValueKey('list-note-text')), 'молоко 2\nхлеб');
+    await tester.tap(find.byKey(const ValueKey('list-note-submit')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Начать чат'));
+
+    expect(find.text('Куда привезти?'), findsOneWidget);
+    expect(find.text('Телефон'), findsOneWidget);
+    expect(find.text('Адрес'), findsOneWidget);
+    expect(find.text('Ориентир'), findsOneWidget);
+    expect(find.text('Имя'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('contact-phone')), '901234567');
+    await tester.enterText(find.byKey(const ValueKey('addr-text')), 'ул. Рудаки 10, кв 5');
+    await tester.enterText(find.byKey(const ValueKey('addr-landmark')), 'возле парка');
+    await tester.enterText(find.byKey(const ValueKey('contact-name')), 'Фарход');
+    await tester.ensureVisible(find.byKey(const ValueKey('contact-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('contact-submit')));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(chatRepo.startedName, 'Фарход');
-    expect(chatRepo.startedPhone, '+992 90 123 45 67');
-    expect(chatRepo.startedAddress?.text, 'ул. Рудаки 10, кв 5');
-    expect(chatRepo.startedAddress?.landmark, 'возле парка');
+    expect(listsRepo.sentText, 'молоко 2\nхлеб');
+    expect(listsRepo.sentName, 'Фарход');
+    expect(listsRepo.sentPhone, '+992 90 123 45 67');
+    expect(listsRepo.sentAddress, 'ул. Рудаки 10, кв 5');
+    expect(listsRepo.sentLandmark, 'возле парка');
     expect(env.prefs.getString('ydm.delivery.address'), 'ул. Рудаки 10, кв 5');
     expect(env.prefs.getString('ydm.delivery.landmark'), 'возле парка');
   });
@@ -464,7 +471,8 @@ void main() {
     expect(listsRepo.confirmedAddressId, 'a2');
     expect(listsRepo.confirmedPhone, '+992 90 123 45 67');
     expect(find.byKey(const ValueKey('chat-sel-approve')), findsNothing);
-    expect(find.text('Фармоиши №1042 қабул шуд'), findsOneWidget);
+    expect(find.text('Фармоиши №1042'), findsOneWidget);
+    expect(find.text('Шумо фармоишро тасдиқ кардед. Вақте ки курйер мебарояд, хабар медиҳем.'), findsOneWidget);
     expect(find.text('Кушодани фармоиш'), findsOneWidget);
   });
 
@@ -514,4 +522,48 @@ class StreamControllerHolder {
   void add(ChatMessage m) => _c.add(m);
 
   Future<void> close() => _c.close();
+}
+
+class _StartListsRepo extends ListsRepo {
+  _StartListsRepo(super.api);
+
+  String? sentText;
+  String? sentName;
+  String? sentPhone;
+  String? sentAddress;
+  String? sentLandmark;
+
+  @override
+  Future<OrderView> sendList({
+    String? text,
+    String? comment,
+    List<String> photos = const [],
+    String? name,
+    String? phone,
+    String? addressId,
+    String? address,
+    String? landmark,
+    double? lat,
+    double? lng,
+  }) async {
+    sentText = text;
+    sentName = name;
+    sentPhone = phone;
+    sentAddress = address;
+    sentLandmark = landmark;
+    return OrderView.fromJson({
+      'id': 'o_start',
+      'number': 10,
+      'token': 'tok_start',
+      'status': 'LIST_RECEIVED',
+      'channel': 'ANDROID',
+      'source': 'LIST',
+      'lang': 'ru',
+      'itemsTotal': 0,
+      'deliveryFee': 0,
+      'total': 0,
+      'hasWeighted': false,
+      'weightPending': false,
+    });
+  }
 }
