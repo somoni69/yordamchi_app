@@ -56,15 +56,10 @@
 		<key>UISupportedInterfaceOrientations</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
-			<string>UIInterfaceOrientationLandscapeLeft</string>
-			<string>UIInterfaceOrientationLandscapeRight</string>
 		</array>
 		<key>UISupportedInterfaceOrientations~ipad</key>
 		<array>
 			<string>UIInterfaceOrientationPortrait</string>
-			<string>UIInterfaceOrientationPortraitUpsideDown</string>
-			<string>UIInterfaceOrientationLandscapeLeft</string>
-			<string>UIInterfaceOrientationLandscapeRight</string>
 		</array>
 		<key>CFBundleLocalizations</key>
 		<array>
@@ -89,10 +84,12 @@
 		<string>Микрофон нужен, чтобы записывать голосовые сообщения оператору в чате.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Местоположение нужно, чтобы быстро указать адрес доставки или место для выезда мастера.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>Местоположение нужно, чтобы быстро указать адрес доставки или место для выезда мастера. Приложение запрашивает геолокацию только пока оно открыто.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Доступ к фото нужен, чтобы прикрепить фотографию списка покупок.</string>
-		<key>NSPhotoLibraryAddUsageDescription</key>
-		<string>Доступ к фототеке нужен для сохранения фотографий заказов.</string>
+		<key>FirebaseAppDelegateProxyEnabled</key>
+		<true/>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>remote-notification</string>

@@ -119,8 +119,6 @@ class PushService {
         // ignore: deprecated_member_use
         _token = await fm.getToken();
         unawaited(registerDevice());
-      } else if (current.authorizationStatus == AuthorizationStatus.notDetermined && _ref.read(apiClientProvider).store.hasSession) {
-        unawaited(requestPermission());
       }
     } catch (e) {
       debugPrint('Push init error: $e');
@@ -189,12 +187,13 @@ class PushService {
   }
 }
 
-/// Сервис push. При появлении/смене покупателя запрашивает разрешение (один раз системно)
-/// и регистрирует устройство. Держится живым из App.
+/// Сервис push. Разрешение запрашивается только из настроек или после явного действия
+/// пользователя: системный диалог на первом запуске Apple часто отклоняет.
+/// Держится живым из App.
 final pushServiceProvider = Provider<PushService>((ref) {
   final service = PushService(ref);
   ref.listen<String?>(sessionProvider.select((p) => p?.id), (prev, next) {
-    if (next != null && prev != next) unawaited(service.requestPermission());
+    if (next != null && prev != next) unawaited(service.registerDevice());
   });
   ref.onDispose(service.dispose);
   return service;

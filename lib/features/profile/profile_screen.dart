@@ -27,7 +27,7 @@ import '../auth/otp_form.dart';
 import 'profile_widgets.dart';
 
 /// Версия приложения (передаётся при сборке `--dart-define=APP_VERSION=1.2.3+4`).
-const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
+const String appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.1.0');
 
 /// Инфо-страницы в меню профиля. «Контакты» сюда не входят: они — отдельный блок
 /// с кнопками (позвонить, почта, адрес), а CMS-страница `contacts` — только запасной вариант.
@@ -458,6 +458,7 @@ class _SettingsSheetBodyState extends ConsumerState<SettingsSheetBody> {
     try {
       final repo = ref.read(profileRepoProvider);
       if (key == 'notifyStatus') {
+        if (value) await ref.read(pushServiceProvider).requestPermission();
         await repo.update(notifyStatus: value);
       } else {
         await repo.update(notifyPromos: value);

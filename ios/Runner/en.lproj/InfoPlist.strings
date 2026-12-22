@@ -1,0 +1,6 @@
+"CFBundleDisplayName" = "Yordamchi";
+"NSCameraUsageDescription" = "The camera is used to photograph a shopping list and send it to the operator.";
+"NSMicrophoneUsageDescription" = "The microphone is used to record voice messages for the operator in chat.";
+"NSLocationWhenInUseUsageDescription" = "Location is used to quickly set a delivery address or a place for a specialist visit.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "Location is used to quickly set a delivery address or a place for a specialist visit. The app asks for location only while it is open.";
+"NSPhotoLibraryUsageDescription" = "Photo access is used to attach a photo of a shopping list.";

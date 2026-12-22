@@ -1,7 +1,7 @@
 # Подготовка к публикации: Google Play и App Store
 
 Идентификатор приложения (Android `applicationId` и iOS `PRODUCT_BUNDLE_IDENTIFIER`): **`tj.yordamchi.yordamchi`**  
-Текущая версия: **`1.1.0+5`** (`pubspec.yaml`).  
+Текущая версия: **`1.1.0+6`** (`pubspec.yaml`).  
 Боевой API по умолчанию: `https://api-production-8e9ad4cf.up.railway.app` (можно переопределить через `--dart-define=API_URL=...`).
 
 ---
@@ -64,33 +64,49 @@ flutter build appbundle --release --dart-define=APP_VERSION=1.1.0
 
 ---
 
-## 2. App Store (iOS — для агента на macOS / Xcode)
+## 2. App Store (iOS)
 
 ### Что уже настроено
 - `ios/Runner.xcodeproj/project.pbxproj`:
   - `PRODUCT_BUNDLE_IDENTIFIER = tj.yordamchi.yordamchi`
   - `IPHONEOS_DEPLOYMENT_TARGET = 15.0`
+  - `TARGETED_DEVICE_FAMILY = 1` (только iPhone: интерфейс рассчитан на телефон)
+  - `DEVELOPMENT_TEAM = 9NARDW5236` (Apple Developer Individual: Mahmadsaid Boboev)
+  - Automatic signing, `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements`
+  - `PrivacyInfo.xcprivacy`, `GoogleService-Info.plist` и `InfoPlist.strings` в Copy Bundle Resources
 - `ios/Runner/Info.plist`:
   - `CFBundleDisplayName = Ердамчй`
   - `ITSAppUsesNonExemptEncryption = false` (не требуется ручной Export Compliance при загрузке)
   - `CFBundleLocalizations = [ru, tg]`
+  - Только портретная ориентация
   - `LSApplicationQueriesSchemes` (`https`, `http`, `tel`, `mailto`, `tg`, `whatsapp`, `instagram`)
-  - `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`, `NSLocationWhenInUseUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSPhotoLibraryAddUsageDescription`
+  - `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`, `NSLocationWhenInUseUsageDescription`, `NSLocationAlwaysAndWhenInUseUsageDescription`, `NSPhotoLibraryUsageDescription`
+  - Геолокация только when-in-use: ключ Always нужен App Store, потому что `geolocator` ссылается на `requestAlwaysAuthorization`; само приложение Always не запрашивает. Для SwiftPM-сборки: `BYPASS_PERMISSION_LOCATION_ALWAYS=1`
   - `UIBackgroundModes = [remote-notification]`
-- `ios/Runner/PrivacyInfo.xcprivacy` — Apple Privacy Manifest (UserDefaults, FileTimestamp, SystemBootTime, DiskSpace; без трекинга).
-- Иконка `AppIcon.appiconset/Icon-App-1024x1024@1x.png` без альфа-канала уже добавлена.
+  - `FirebaseAppDelegateProxyEnabled = true`
+- Локализованные purpose strings: `ios/Runner/{ru,tg,en}.lproj/InfoPlist.strings`
+- `ios/Runner/Runner.entitlements` — Push Notifications (`aps-environment`)
+- `ios/Runner/PrivacyInfo.xcprivacy` — Apple Privacy Manifest (required reason APIs + собираемые данные: имя, телефон, адрес, фото, аудио, геолокация, сообщения, device ID для push, история заказов; без трекинга)
+- Иконка `AppIcon.appiconset/Icon-App-1024x1024@1x.png` без альфа-канала
+- Скриншоты App Store: `store_assets/appstore/`
+- `ios/ExportOptions.plist` — экспорт IPA для App Store Connect
 
-### Шаги на macOS перед загрузкой в App Store Connect
-1. Открыть `ios/Runner.xcworkspace` в Xcode:
-   - В **Runner → Signing & Capabilities** выбрать ваш Apple Developer **Team** (Automatically manage signing).
-   - Убедиться, что `ios/Runner/PrivacyInfo.xcprivacy` добавлен в **Build Phases → Copy Bundle Resources** таргета `Runner`.
-   - Если включаете push-уведомления: добавить `GoogleService-Info.plist` в `Runner` и capability **Push Notifications**.
-2. Собрать и выгрузить IPA:
-   ```bash
-   cd ios && pod install && cd ..
-   flutter build ipa --release --dart-define=APP_VERSION=1.1.0
-   ```
-3. Загрузить `build/ios/ipa/yordamchi.ipa` через **Xcode Organizer** или **Transporter** в App Store Connect.
+### Сборка IPA
+```bash
+flutter pub get
+cd ios && pod install && cd ..
+BYPASS_PERMISSION_LOCATION_ALWAYS=1 flutter build ipa --release --dart-define=APP_VERSION=1.1.0 --export-options-plist=ios/ExportOptions.plist
+```
+Готовый файл: `build/ios/ipa/yordamchi.ipa`. Загрузка: **Transporter** или `xcrun altool` / Xcode Organizer.
+
+### Что сделать в App Store Connect перед отправкой на ревью
+1. Создать приложение с Bundle ID `tj.yordamchi.yordamchi` (SKU можно `yordamchi-ios`).
+2. Загрузить IPA и дождаться обработки билда.
+3. Заполнить карточку, Privacy Nutrition Labels, возрастной рейтинг, цену (бесплатно).
+4. Вставить скриншоты из `store_assets/appstore/`.
+5. Для ревью: приложение работает в гостевом режиме без SMS. Если ревьюер будет входить по номеру — указать рабочий тестовый номер и код в Review Notes (на проде `smsLogin` сейчас выключен, контакты магазина в `/settings/public` пустые).
+6. В Firebase Console → Cloud Messaging загрузить APNs Auth Key `.p8` для `tj.yordamchi.yordamchi`.
+7. В админке магазина заполнить телефон, адрес и email поддержки: сейчас в API они пустые.
 
 ### Тексты и поиск в App Store Connect (чтобы искалось и «Ёрдамчи», и «Yordamchi»)
 - **Русский (`ru-RU`):**
@@ -102,5 +118,28 @@ flutter build appbundle --release --dart-define=APP_VERSION=1.1.0
   - **Subtitle:** `Groceries & goods by your list`
   - **Keywords:** `yordamchi,ёрдамчи,ердамчи,grocery,delivery,dushanbe,tajikistan,shopping,list,materials`
 - **URL политики конфиденциальности:** `https://yordamchi-green.vercel.app/ru/info/privacy`
-- **URL поддержки:** `https://yordamchi-green.vercel.app` (Email: `info@yordamchi.tj`)
+- **URL поддержки:** `https://yordamchi-green.vercel.app`
+- **Категория:** Shopping
+- **Возрастной рейтинг:** 4+ (нет restricted content)
+- **Цена:** бесплатно, оплата заказа при получении (наличные/перевод курьеру), без In-App Purchase
+
+### App Privacy (Nutrition Labels)
+Данные связаны с пользователем, не используются для трекинга, только App Functionality:
+- Contact Info: Name, Phone Number, Physical Address
+- User Content: Photos or Videos, Audio Data, Other User Content (списки, чат, заявки)
+- Location: Precise Location (только по кнопке «Отправить моё местоположение»)
+- Identifiers: Device ID (FCM token для push)
+- Purchases: Purchase History (заказы)
+
+Удаление аккаунта: **Профиль → Удалить аккаунт**.
+
+### Review Notes (черновик)
+```
+Yordamchi is a grocery and household-goods ordering app for Dushanbe, Tajikistan.
+The app works in guest mode: open the app, browse the catalog, send a shopping list in chat.
+Login is optional and uses a Tajik phone number (+992).
+Account deletion: Profile → Delete account.
+Payments are cash/transfer on delivery; there are no in-app purchases.
+Privacy policy: https://yordamchi-green.vercel.app/ru/info/privacy
+```
 
