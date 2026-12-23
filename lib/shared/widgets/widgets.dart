@@ -15,5 +15,6 @@ export 'product_card.dart';
 export 'quantity_stepper.dart';
 export 'section_icon.dart';
 export 'section_title.dart';
+export 'steps_bar.dart';
 export 'tab_app_bar.dart';
 export 'toast.dart';

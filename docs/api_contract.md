@@ -97,7 +97,9 @@ OrderView:
   selectionSentAt|null, confirmedAt|null, deliveredAt|null,
   timeline: [{status, at|null, done, current}],   // 7 steps LIST_RECEIVED..DELIVERED
   can: {edit, confirm, cancel, repeat},
-  courier: {name}|null }
+  answer|null,        // while picking: when the operator answers, ready text
+  answerLate,         // waits twice longer than promised: offer to write in chat
+  courier: {name, phone|null}|null }
 ```
 Item:
 ```
@@ -149,3 +151,12 @@ MessageView: `{id, conversationId, direction, author, staff:{id,name}|null, text
 
 ## 11. Not available
 No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not localized.
+
+## Additions 23.12.2026 (4th review)
+
+- `GET /orders/{id}/lines?lang=` → `{id, number, text}`: products of a past order, one per line. «Повторить» puts them into the list; no order is created.
+- `POST /lists` also takes `addToOrderId` (append to an order in LIST_RECEIVED/PICKING; 409 `ORDER_NOT_DRAFT` otherwise) and `repeatOfId` (same lines give the same products).
+- `POST /chat/messages/{id}/addition` `{action: add|new}` → `{orderId, messages}` for messages with `meta.kind = addition` (`state`: pending|working|added|new, `canAdd`, `resultOrderId`, `resultOrderNumber`).
+- `POST /chat/messages` answers `{kind: ask}` instead of creating a second order **only for `X-Client-Platform: web`**. For the app it still creates a new order.
+- Autoreply `meta.event`: `accepted` | `added`, with `number`.
+- OrderView: `picking`, `cancelledByClient`; items: `qtyUnclear`. Request view: `answerText`, `answerLate`, `cancelledByClient`.

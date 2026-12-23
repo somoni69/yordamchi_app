@@ -102,6 +102,7 @@ class OrderItem {
     this.sourceLine,
     this.requestedQty,
     this.requestedUnit,
+    this.qtyUnclear = false,
     this.productId,
     this.custom = false,
     this.sectionId,
@@ -128,6 +129,9 @@ class OrderItem {
   final String? sourceLine;
   final double? requestedQty;
   final String? requestedUnit;
+
+  /// Товар понятен, а количество нет («лук мешок») — уточнит оператор.
+  final bool qtyUnclear;
   final String? productId;
 
   /// Ручная позиция оператора (ТЗ v2, часть 2): товара нет в каталоге — без брендов и замены.
@@ -162,6 +166,7 @@ class OrderItem {
     sourceLine: asStringOrNull(j['sourceLine']),
     requestedQty: asDoubleOrNull(j['requestedQty']),
     requestedUnit: asStringOrNull(j['requestedUnit']),
+    qtyUnclear: asBool(j['qtyUnclear']),
     productId: asStringOrNull(j['productId']),
     custom: asBool(j['custom']),
     sectionId: asStringOrNull(j['sectionId']),
@@ -240,6 +245,7 @@ class OrderView {
     this.listComment,
     this.items = const [],
     this.notFound = const [],
+    this.picking,
     this.sections = const [],
     required this.itemsTotal,
     required this.deliveryFee,
@@ -259,11 +265,13 @@ class OrderView {
     this.courierComment,
     this.paymentMethod,
     this.cancelReason,
+    this.cancelledByClient = false,
     this.selectionSentAt,
     this.confirmedAt,
     this.deliveredAt,
     this.timeline = const [],
     this.answer,
+    this.answerLate = false,
     this.can = const OrderCan(),
     this.courierName,
     this.courierPhone,
@@ -294,6 +302,9 @@ class OrderView {
 
   /// NOT_FOUND | UNAVAILABLE
   final List<OrderItem> notFound;
+
+  /// Строки без товара подбирает оператор (или подбирал, пока заказ не отменили). У старого API нет.
+  final bool? picking;
   final List<OrderSection> sections;
   final double itemsTotal;
   final double deliveryFee;
@@ -315,6 +326,9 @@ class OrderView {
   /// CASH | TRANSFER | null
   final String? paymentMethod;
   final String? cancelReason;
+
+  /// Отменил сам клиент, а не магазин.
+  final bool cancelledByClient;
   final DateTime? selectionSentAt;
   final DateTime? confirmedAt;
   final DateTime? deliveredAt;
@@ -322,6 +336,9 @@ class OrderView {
 
   /// Пока оператор подбирает: «Ответим примерно за 15 минут» или когда откроемся (у старого API нет).
   final String? answer;
+
+  /// Ждёт вдвое дольше обещанного: оператор задерживается, предлагаем написать в чат.
+  final bool answerLate;
   final OrderCan can;
   final String? courierName;
   final String? courierPhone;
@@ -330,6 +347,9 @@ class OrderView {
   final bool isOwner;
   final String? knownPhone;
   final List<Address> savedAddresses;
+
+  /// Строки [notFound] ждут оператора, а не «не нашли».
+  bool get linesPending => picking ?? status.isCollecting;
 
   List<OrderItem> get activeItems => items.where((i) => i.status != ItemStatus.removed).toList();
   List<OrderItem> get removedItems => items.where((i) => i.status == ItemStatus.removed).toList();
@@ -351,6 +371,7 @@ class OrderView {
     listComment: asStringOrNull(j['listComment']),
     items: asList(j['items'], OrderItem.fromJson),
     notFound: asList(j['notFound'], OrderItem.fromJson),
+    picking: j['picking'] == null ? null : asBool(j['picking']),
     sections: asList(j['sections'], OrderSection.fromJson),
     itemsTotal: asDouble(j['itemsTotal']),
     deliveryFee: asDouble(j['deliveryFee']),
@@ -370,11 +391,13 @@ class OrderView {
     courierComment: asStringOrNull(j['courierComment']),
     paymentMethod: asStringOrNull(j['paymentMethod']),
     cancelReason: asStringOrNull(j['cancelReason']),
+    cancelledByClient: asBool(j['cancelledByClient']),
     selectionSentAt: asDate(j['selectionSentAt']),
     confirmedAt: asDate(j['confirmedAt']),
     deliveredAt: asDate(j['deliveredAt']),
     timeline: asList(j['timeline'], TimelineStep.fromJson),
     answer: asStringOrNull(j['answer']),
+    answerLate: asBool(j['answerLate']),
     can: OrderCan.fromJson(asMap(j['can'])),
     courierName: asStringOrNull(asMapOrNull(j['courier'])?['name']),
     courierPhone: asStringOrNull(asMapOrNull(j['courier'])?['phone']),
@@ -422,6 +445,19 @@ class OrderListItem {
     title: asString(j['title']),
     canRepeat: asBool(j['canRepeat']),
   );
+}
+
+/// Товары прошлого заказа строками для списка (`GET /orders/{id}/lines`).
+class RepeatLines {
+  const RepeatLines({required this.id, required this.number, required this.text});
+
+  final String id;
+  final int number;
+
+  /// По товару в строке; пусто — в том заказе ничего не осталось.
+  final String text;
+
+  factory RepeatLines.fromJson(Json j) => RepeatLines(id: asString(j['id']), number: asInt(j['number']), text: asString(j['text']));
 }
 
 class OrderListPage {

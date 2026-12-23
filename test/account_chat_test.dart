@@ -177,7 +177,6 @@ class _TrackingChatRepo extends FakeChatRepo {
   AddressInput? startedAddress;
   String? sentVoicePath;
   int? sentVoiceDuration;
-  int repeatLastCalls = 0;
 
   @override
   Future<ChatState> start({String? name, String? phone, AddressInput? address}) async {
@@ -207,12 +206,6 @@ class _TrackingChatRepo extends FakeChatRepo {
     sentVoicePath = voicePath;
     sentVoiceDuration = voiceDuration;
     return const ChatSendResult(kind: 'message', messages: []);
-  }
-
-  @override
-  Future<OrderView> repeatLast() async {
-    repeatLastCalls++;
-    return OrderView.fromJson(_inlineSelectionJson(status: 'LIST_RECEIVED'));
   }
 }
 
@@ -362,7 +355,7 @@ void main() {
     expect(find.byTooltip('Прикрепить фото'), findsOneWidget);
   });
 
-  testWidgets('ChatScreen not started: list first, then contact sheet asks phone, address, landmark, name and saves them', (tester) async {
+  testWidgets('HomeScreen for a new visitor: list first, then contact sheet asks phone, address, landmark, name and saves them', (tester) async {
     useNarrowPhone(tester, height: 1000);
     final env = await TestEnv.create();
     final state = ChatState.fromJson({'started': false, 'messages': [], 'work': {'isOpen': true}});
@@ -370,8 +363,7 @@ void main() {
     final profileRepo = _TrackingProfileRepo(env.store);
     final listsRepo = _StartListsRepo(ApiClient(env.store));
 
-    await tester.pumpWidget(env.app(
-      const ChatScreen(isRootTab: true),
+    await tester.pumpWidget(env.homeApp(
       profileRepo: profileRepo,
       overrides: [
         chatRepoProvider.overrideWithValue(chatRepo),
@@ -385,7 +377,6 @@ void main() {
     expect(find.text('Что вам привезти?'), findsOneWidget);
     expect(find.text('Отправить'), findsOneWidget);
     expect(find.text('Как это работает'), findsOneWidget);
-    expect(find.text('Оператор на связи'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('list-note-text')), 'молоко 2\nхлеб');
     await tester.tap(find.byKey(const ValueKey('list-note-submit')));
@@ -394,7 +385,7 @@ void main() {
     expect(find.text('Куда привезти?'), findsOneWidget);
     expect(find.text('Телефон'), findsOneWidget);
     expect(find.text('Адрес'), findsOneWidget);
-    expect(find.text('Ориентир'), findsOneWidget);
+    expect(find.text('Ориентир · необязательно'), findsOneWidget);
     expect(find.text('Имя'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('contact-phone')), '901234567');
@@ -407,6 +398,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+    expect(find.text('chat-tab'), findsOneWidget);
     expect(listsRepo.sentText, 'молоко 2\nхлеб');
     expect(listsRepo.sentName, 'Фарход');
     expect(listsRepo.sentPhone, '+992 90 123 45 67');
@@ -471,9 +463,8 @@ void main() {
     expect(listsRepo.confirmedAddressId, 'a2');
     expect(listsRepo.confirmedPhone, '+992 90 123 45 67');
     expect(find.byKey(const ValueKey('chat-sel-approve')), findsNothing);
-    expect(find.text('Фармоиши №1042'), findsOneWidget);
-    expect(find.text('Шумо фармоишро тасдиқ кардед. Вақте ки курйер мебарояд, хабар медиҳем.'), findsOneWidget);
-    expect(find.text('Кушодани фармоиш'), findsOneWidget);
+    // Закрытая карточка — одна тихая строка: номер и сумма.
+    expect(find.descendant(of: find.byKey(const ValueKey('chat-sel-closed')), matching: find.textContaining('Фармоиши №1042 · ')), findsOneWidget);
   });
 
   testWidgets('ChatScreen live socket message is merged into the feed', (tester) async {
@@ -545,6 +536,8 @@ class _StartListsRepo extends ListsRepo {
     String? landmark,
     double? lat,
     double? lng,
+    String? addToOrderId,
+    String? repeatOfId,
   }) async {
     sentText = text;
     sentName = name;

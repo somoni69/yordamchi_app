@@ -52,8 +52,8 @@ class AddressAnswerCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  context.t('addr.answerTitle').toUpperCase(),
-                  style: AppText.text(size: 12, weight: FontWeight.w700, color: AppColors.lapis),
+                  context.t('addr.answerTitle'),
+                  style: AppText.groupLabel.copyWith(color: AppColors.lapis),
                 ),
               ),
             ],
@@ -412,6 +412,20 @@ class AddressAskCard extends StatelessWidget {
               ),
             ),
           ],
+          // «Нужна ещё помощь»: что клиент дописал после ответа.
+          for (final h in r.history)
+            if ((h.note ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '${context.t('addr.moreHelp')}: ', style: const TextStyle(color: AppColors.ink3)),
+                    TextSpan(text: h.note!.trim()),
+                  ],
+                ),
+                style: AppText.text(size: 15, height: 1.45),
+              ),
+            ],
           if (r.photos.isNotEmpty) ...[
             const SizedBox(height: 12),
             PhotoStrip(urls: r.photos),

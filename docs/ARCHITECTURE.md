@@ -16,7 +16,7 @@ Flutter 3.50 / Dart 3.14. iOS 15+, Android 8+ (minSdk 26). Package name `yordamc
 lib/
   main.dart                 bootstrap (ProviderScope, init storage, i18n, push)
   app.dart                  MaterialApp.router, theme, locale
-  router.dart               go_router: StatefulShellRoute (Home, Catalog, Cart, Orders, Profile) + full-screen routes
+  router.dart               go_router: StatefulShellRoute (Home, Chat, Catalog, Cart, Profile) + full-screen routes
   core/
     config.dart             Env (API_URL), constants
     api/api_client.dart     Dio, headers (X-Client-Platform), Bearer, 401→refresh single-flight→retry, ApiException
@@ -35,18 +35,18 @@ lib/
                             NetImage, SectionTitle, toast helper
   features/
     auth/      otp_form.dart (reusable widget), login_screen.dart
-    home/      home_screen.dart, list_note.dart (send list)
+    home/      home_screen.dart, list_note.dart (send list), list_draft.dart (shared draft + repeated order), contact_sheet.dart
     catalog/   catalog_screen.dart, category_products_screen.dart, product_screen.dart, search
     cart/      cart_screen.dart, cart_controller.dart
-    orders/    orders_screen.dart (history), order_screen.dart (tracking/waiting)
+    orders/    orders_screen.dart (history), order_screen.dart (tracking/waiting), repeat_order.dart, addition_sheet.dart
     selection/ selection_screen.dart (review + checkout), product_chooser.dart
     profile/   profile_screen.dart, addresses_screen.dart, info_page_screen.dart
     chat/      chat_screen.dart
 ```
 
 ## Routes
-`/` home · `/catalog` · `/catalog/:slug` (category) · `/product/:slug` · `/cart` · `/orders` · `/orders/:id` · `/s/:token` (selection) · `/profile` · `/profile/addresses` · `/login?next=` · `/chat` · `/info/:slug`.
-Bottom nav tabs: Home, Catalog, Cart (apricot badge with count), Orders, Profile.
+`/` home (list field, `?add=`) · `/messages` chat tab · `/blank` redirects to `/` · `/catalog` · `/catalog/:slug` (category) · `/product/:slug` · `/cart` · `/orders` · `/orders/:id` · `/s/:token` (selection) · `/profile` · `/profile/addresses` · `/login?next=` · `/chat` · `/info/:slug`.
+Bottom nav tabs: Home («Бланк»), Chat (unread badge), Catalog, Cart (badge with count), Profile (+ orders, requests). `/chat` opens the chat above the tabs.
 
 ## Session model
 App start: load tokens; if none, lazily create guest (`ensureSession()`) before first authed call. `sessionProvider` exposes `CustomerProfile?` (isGuest). Login = OTP verify with guest bearer. Logout: DELETE device, POST /auth/logout, clear, create nothing until needed.

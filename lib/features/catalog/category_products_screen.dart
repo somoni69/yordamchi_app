@@ -97,9 +97,10 @@ class _CategoryProductsScreenState extends ConsumerState<CategoryProductsScreen>
               ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 14),
+                padding: const EdgeInsets.only(top: 12, bottom: 12),
                 child: FilterBar(
                   filters: _filters,
+                  query: _query,
                   onChanged: (f) {
                     setState(() => _filters = f);
                     if (_scroll.hasClients) _scroll.jumpTo(0);

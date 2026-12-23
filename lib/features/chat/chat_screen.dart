@@ -13,31 +13,29 @@ import '../../core/api/delivery_prefs.dart';
 import '../../core/api/session.dart';
 import '../../core/audio/voice_service.dart';
 import '../../core/config.dart';
-import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/chat.dart';
 import '../../data/models/order.dart';
 import '../../data/models/settings.dart';
-import '../../data/repositories/lists_repo.dart';
-import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
+import '../home/contact_draft.dart';
 import '../home/contact_sheet.dart';
-import '../home/list_note.dart';
 import '../orders/orders_providers.dart';
+import '../orders/repeat_order.dart';
 import 'chat_controller.dart';
 import 'chat_widgets.dart';
 
-/// Чат с оператором — главный экран (`/`) и прямой переход (`/chat?orderId=`).
+/// Чат с оператором — вкладка (`/messages`) и прямой переход поверх вкладок (`/chat?orderId=`).
 class ChatScreen extends ConsumerWidget {
   const ChatScreen({super.key, this.orderId, this.isRootTab = false});
 
   /// Заказ, из которого открыли чат (контекст; сервер сам связывает сообщения с активным заказом).
   final String? orderId;
 
-  /// Корневая вкладка (главный экран): логотип в шапке, без кнопки «Назад».
+  /// Корневая вкладка: логотип в шапке, без кнопки «Назад».
   final bool isRootTab;
 
   @override
@@ -71,9 +69,8 @@ class ChatScreen extends ConsumerWidget {
             child: ErrorView(error: e, onRetry: () => ref.invalidate(chatControllerProvider)),
           ),
         ),
-        data: (s) => (isRootTab && (!s.started || s.needsOnboarding) && s.messages.isEmpty)
-            ? _ListStartView(state: s)
-            : _ChatBody(state: s, isRootTab: isRootTab),
+        // Чат открыт всем: имя и телефон спросит шторка при первом сообщении. Поле списка — на главной.
+        data: (s) => _ChatBody(state: s, isRootTab: isRootTab),
       ),
     );
   }
@@ -152,117 +149,6 @@ class _ChatTitle extends StatelessWidget {
   }
 }
 
-/// Первый экран для нового посетителя (ТЗ от 22.12.2026): сначала поле списка,
-/// телефон/адрес/имя спрашивает шторка снизу после нажатия «Отправить».
-class _ListStartView extends ConsumerWidget {
-  const _ListStartView({required this.state});
-
-  final ChatState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final deliveryFee = ref.watch(publicSettingsProvider).value?.deliveryFee;
-    final lang = context.lang.code;
-    final bottomPad = 24.0 + MediaQuery.paddingOf(context).bottom;
-
-    return SingleChildScrollView(
-      key: const ValueKey('chat-list-start'),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, bottomPad),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(context.t('start.title'), style: AppText.pageTitle),
-          const SizedBox(height: 10),
-          ListNote(
-            sendViaChat: true,
-            showCommentButton: false,
-            navigateToChatOnSend: false,
-            submitLabel: context.t('start.send'),
-            savedAddresses: state.addresses,
-            fallbackName: state.name,
-            fallbackPhone: state.phone,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            deliveryFee != null ? context.t('start.note', {'fee': money(deliveryFee, lang)}) : context.t('start.notePay'),
-            textAlign: TextAlign.center,
-            style: AppText.bodySm,
-          ),
-          const SizedBox(height: 4),
-          AppButton(
-            label: context.t('start.catalog'),
-            trailingIcon: LucideIcons.chevronRight,
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.md,
-            expand: true,
-            onPressed: () => context.go(AppRoutes.catalog),
-          ),
-          const SizedBox(height: 16),
-          _ChatHowItWorksCard(deliveryFee: deliveryFee),
-        ],
-      ),
-    );
-  }
-}
-
-/// Карточка «Как это работает» в 3 шага над анкетой знакомства.
-class _ChatHowItWorksCard extends StatelessWidget {
-  const _ChatHowItWorksCard({this.deliveryFee});
-
-  final double? deliveryFee;
-
-  @override
-  Widget build(BuildContext context) {
-    final lang = context.lang.code;
-    return Semantics(
-      container: true,
-      label: context.t('chat.how.title'),
-      child: AppCard(
-        key: const ValueKey('chat-how-it-works'),
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(context.t('chat.how.title'), style: AppText.cardTitle),
-            const SizedBox(height: 8),
-            for (var n = 1; n <= 3; n++) ...[
-              if (n > 1) const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(color: AppColors.lapis, shape: BoxShape.circle),
-                    child: Text(
-                      '$n',
-                      style: tabular(AppText.text(size: 12, weight: FontWeight.w700, color: Colors.white, height: 1)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: Text(context.t('chat.how.s$n'), style: AppText.bodySm.copyWith(color: AppColors.ink, height: 1.35)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              deliveryFee != null ? context.t('chat.how.note', {'fee': money(deliveryFee, lang)}) : context.t('chat.how.notePay'),
-              style: AppText.hint,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Лента + композер с быстрыми действиями (написать список, повтор прошлого заказа, помощь с адресом, каталог) и голосовыми.
 class _ChatBody extends ConsumerStatefulWidget {
   const _ChatBody({required this.state, required this.isRootTab});
@@ -295,16 +181,17 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
   @override
   void initState() {
     super.initState();
-    _voiceHint = ref.read(sharedPreferencesProvider).getBool(_kVoiceHintSeenKey) != true;
+    // Подсказка — один раз: показали и сразу запомнили, при следующем открытии чата её нет.
+    final prefs = ref.read(sharedPreferencesProvider);
+    _voiceHint = prefs.getBool(_kVoiceHintSeenKey) != true;
+    if (_voiceHint) unawaited(prefs.setBool(_kVoiceHintSeenKey, true));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(chatUnreadCountProvider.notifier).reset();
     });
   }
 
   void _hideVoiceHint() {
-    if (!_voiceHint) return;
-    setState(() => _voiceHint = false);
-    unawaited(ref.read(sharedPreferencesProvider).setBool(_kVoiceHintSeenKey, true));
+    if (_voiceHint) setState(() => _voiceHint = false);
   }
 
   @override
@@ -412,6 +299,8 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     );
     if (res == null || !mounted) return false;
     await ref.read(chatControllerProvider.notifier).start(name: res.name, phone: res.phone);
+    if (!mounted) return false;
+    ref.read(contactDraftProvider).clear();
     await ref.read(deliveryPrefsProvider.notifier).save(name: res.name, phone: res.phone);
     return mounted;
   }
@@ -433,7 +322,7 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
         if (r.isList && r.orderId != null) _listOrderId = r.orderId;
       });
       if (r.isList) {
-        ref.invalidate(lastOrderProvider);
+        ref.invalidate(myOrdersProvider);
         showToast(context, context.t('app.account.chat.listSent'), tone: ToastTone.success);
       }
       _scrollToBottom();
@@ -521,36 +410,12 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     }
   }
 
-  Future<void> _repeatLast({required int orderNumber, String? fallbackOrderId}) async {
+  /// Прошлый заказ — в список на главной: заказ создаётся, только когда клиент сам нажмёт «Отправить».
+  Future<void> _repeatLast(String orderId) async {
     if (_repeating || _busy) return;
-    final ok = await showConfirmDialog(
-      context,
-      icon: LucideIcons.rotateCcw,
-      title: context.t('app.account.chat.repeatConfirmTitle', {'n': orderNumber}),
-      text: context.t('app.account.chat.repeatConfirmText'),
-      confirmLabel: context.t('order.repeat'),
-      danger: false,
-    );
-    if (!ok || !mounted) return;
     setState(() => _repeating = true);
-    try {
-      final created = widget.state.lastOrder != null
-          ? await ref.read(chatControllerProvider.notifier).repeatLast()
-          : await ref.read(listsRepoProvider).repeatOrder(fallbackOrderId!);
-      if (!mounted) return;
-      setState(() => _listOrderId = created.id);
-      ref.invalidate(lastOrderProvider);
-      if (widget.state.lastOrder == null) ref.invalidate(chatControllerProvider);
-      showToast(context, context.t('app.account.chat.repeatDone'), tone: ToastTone.success);
-    } on ApiException catch (e) {
-      if (mounted) {
-        showToast(context, e.status == 404 ? context.t('app.account.chat.repeatNone') : e.message, tone: ToastTone.error);
-      }
-    } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _repeating = false);
-    }
+    await openRepeatInList(context, ref, orderId);
+    if (mounted) setState(() => _repeating = false);
   }
 
   @override
@@ -568,7 +433,7 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
             (fallbackLast.status == OrderStatus.delivered || fallbackLast.status == OrderStatus.closed)
         ? fallbackLast
         : null;
-    final repeatNumber = chatLast?.number ?? repeatableFallback?.number;
+    final repeatId = chatLast?.id ?? repeatableFallback?.id;
 
     return Column(
       children: [
@@ -652,17 +517,15 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
           hasDraft: _hasDraft,
           canSend: _canSend,
           hasSafeBottom: !widget.isRootTab,
-          onChanged: () => setState(() {}),
+          onChanged: () => setState(() => _voiceHint = false),
           onDismissVoiceHint: _hideVoiceHint,
-          onOpenBlank: () => context.go(AppRoutes.blank),
+          onOpenBlank: () => context.go(AppRoutes.home),
           onOpenCatalog: () => context.go(AppRoutes.catalog),
           // «Помощь с адресом» — клиент сам выбирает «Где я?» или «Как найти место?».
           onWhereAmI: (s.addressHelp ?? '').isEmpty
               ? null
               : () => context.push(AppRoutes.section(s.addressHelp!)),
-          onRepeatLast: repeatNumber == null
-              ? null
-              : () => _repeatLast(orderNumber: repeatNumber, fallbackOrderId: repeatableFallback?.id),
+          onRepeatLast: repeatId == null ? null : () => _repeatLast(repeatId),
           onAttach: _busy || _recording ? null : _pick,
           onRemovePhoto: (i) => setState(() => _photos.removeAt(i)),
           onStartVoice: _busy ? null : _startVoice,
@@ -798,38 +661,8 @@ class _Composer extends StatelessWidget {
             Text(context.t('chat.photosAttached', {'count': photos.length}), style: AppText.text(size: 12.5, color: AppColors.ink3)),
             const SizedBox(height: 6),
           ],
-          if (!recording) ...[
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _QuickPill(
-                  icon: LucideIcons.notebookPen,
-                  label: context.t('app.account.chat.fillBlank'),
-                  onTap: busy ? null : onOpenBlank,
-                ),
-                if (onRepeatLast != null)
-                  _QuickPill(
-                    icon: LucideIcons.rotateCcw,
-                    label: context.t('app.account.chat.repeatLast'),
-                    loading: repeating,
-                    onTap: (busy || repeating) ? null : onRepeatLast,
-                  ),
-                if (onWhereAmI != null)
-                  _QuickPill(
-                    key: const ValueKey('chat-where-am-i'),
-                    icon: LucideIcons.mapPin,
-                    label: context.t('chat.whereAmI'),
-                    onTap: busy ? null : onWhereAmI,
-                  ),
-                _QuickPill(
-                  icon: LucideIcons.layoutGrid,
-                  label: context.t('app.account.chat.catalog'),
-                  onTap: busy ? null : onOpenCatalog,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
+          // Подсказка один раз занимает место быстрых кнопок: переписка не сжимается.
+          if (!recording)
             if (showVoiceHint) ...[
               Container(
                 key: const ValueKey('chat-voice-hint'),
@@ -859,8 +692,39 @@ class _Composer extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
+            ] else ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _QuickPill(
+                    icon: LucideIcons.notebookPen,
+                    label: context.t('app.account.chat.fillBlank'),
+                    onTap: busy ? null : onOpenBlank,
+                  ),
+                  if (onRepeatLast != null)
+                    _QuickPill(
+                      icon: LucideIcons.rotateCcw,
+                      label: context.t('app.account.chat.repeatLast'),
+                      loading: repeating,
+                      onTap: (busy || repeating) ? null : onRepeatLast,
+                    ),
+                  if (onWhereAmI != null)
+                    _QuickPill(
+                      key: const ValueKey('chat-where-am-i'),
+                      icon: LucideIcons.mapPin,
+                      label: context.t('chat.whereAmI'),
+                      onTap: busy ? null : onWhereAmI,
+                    ),
+                  _QuickPill(
+                    icon: LucideIcons.layoutGrid,
+                    label: context.t('app.account.chat.catalog'),
+                    onTap: busy ? null : onOpenCatalog,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
             ],
-          ],
           if (recording)
             _RecordingBar(seconds: recordSeconds, onCancel: onCancelVoice, onSend: onSendVoice)
           else

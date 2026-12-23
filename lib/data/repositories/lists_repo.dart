@@ -29,6 +29,8 @@ class ListsRepo {
 
   /// POST /lists (multipart). Нужен текст или фото. [photos] — пути файлов (XFile.path).
   /// Поля доставки необязательны: если не переданы, сервер берёт данные профиля.
+  /// [addToOrderId] — дописать товары в заказ, который ещё подбирают (409 — уже подобран).
+  /// [repeatOfId] — список открыт из прошлого заказа: те же строки дают те же товары.
   Future<OrderView> sendList({
     String? text,
     String? comment,
@@ -40,6 +42,8 @@ class ListsRepo {
     String? landmark,
     double? lat,
     double? lng,
+    String? addToOrderId,
+    String? repeatOfId,
   }) async {
     final form = FormData();
     if (text != null && text.trim().isNotEmpty) form.fields.add(MapEntry('text', text.trim()));
@@ -56,6 +60,8 @@ class ListsRepo {
         form.fields.add(MapEntry('lng', lng.toString()));
       }
     }
+    if (addToOrderId != null) form.fields.add(MapEntry('addToOrderId', addToOrderId));
+    if (repeatOfId != null) form.fields.add(MapEntry('repeatOfId', repeatOfId));
     form.fields.add(MapEntry('lang', _api.lang));
     await addPhotos(form, photos);
     return _order(await _api.post('/lists', body: form, requireSession: true));
@@ -146,11 +152,11 @@ class ListsRepo {
 
   /// POST /orders/{id}/cancel (409 если уже у курьера).
   Future<OrderView> cancelOrder(String id, {String? reason}) async =>
-      _order(await _api.post('/orders/${Uri.encodeComponent(id)}/cancel', body: {'reason': ?reason}));
+      _order(await _api.post('/orders/${Uri.encodeComponent(id)}/cancel', body: {'reason': ?reason}, query: _lang));
 
-  /// POST /orders/{id}/repeat → новый заказ.
-  Future<OrderView> repeatOrder(String id) async =>
-      _order(await _api.post('/orders/${Uri.encodeComponent(id)}/repeat', body: const <String, dynamic>{}));
+  /// GET /orders/{id}/lines — «Повторить»: товары прошлого заказа строками для списка. Заказ не создаётся.
+  Future<RepeatLines> repeatLines(String id) async =>
+      RepeatLines.fromJson(asMap(await _api.get('/orders/${Uri.encodeComponent(id)}/lines', query: _lang, requireSession: true)));
 
   /// POST /orders/cart — заказ из корзины (серверная корзина очищается).
   Future<OrderView> orderFromCart(

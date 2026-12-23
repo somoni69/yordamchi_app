@@ -54,7 +54,7 @@ class AppBadge extends StatelessWidget {
 /// Тон бейджа статуса заказа. [listView] — вариант истории заказов (AWAITING_CLIENT amber, прочие активные lapis).
 BadgeTone orderStatusTone(OrderStatus s, {bool listView = false}) {
   if (listView) {
-    if (s == OrderStatus.cancelled) return BadgeTone.pomegranate;
+    if (s == OrderStatus.cancelled) return BadgeTone.neutral;
     if (s == OrderStatus.awaitingClient) return BadgeTone.amber;
     if (s.isActive) return BadgeTone.lapis;
     return BadgeTone.leaf;
@@ -62,7 +62,7 @@ BadgeTone orderStatusTone(OrderStatus s, {bool listView = false}) {
   return switch (s) {
     OrderStatus.awaitingClient => BadgeTone.apricot,
     OrderStatus.delivered || OrderStatus.closed => BadgeTone.leaf,
-    OrderStatus.cancelled => BadgeTone.pomegranate,
+    OrderStatus.cancelled => BadgeTone.neutral,
     _ => BadgeTone.lapis,
   };
 }

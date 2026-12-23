@@ -28,13 +28,19 @@ import 'shared/widgets/liquid_glass_bottom_bar.dart';
 /// Корневой навигатор (полноэкранные маршруты, шторки поверх нижней навигации).
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
-/// Пути. Вкладки: Чат (главная), Бланк, Каталог, Корзина, Профиль (+ Заказы).
+/// Пути. Вкладки: Бланк (главная), Чат, Каталог, Корзина, Профиль (+ Заказы).
 class AppRoutes {
   AppRoutes._();
 
+  /// Главная — поле списка (решение заказчика 23.12.2026).
   static const home = '/';
+
+  /// Прежний адрес бланка: ссылки баннеров, ведёт на главную.
   static const blank = '/blank';
-  static String blankAdd(String q) => '/blank?add=${Uri.encodeComponent(q.trim())}';
+
+  /// Вкладка «Чат». Поверх вкладок (push, экран заказа) — [chat].
+  static const chatTab = '/messages';
+  static String blankAdd(String q) => '/?add=${Uri.encodeComponent(q.trim())}';
   static const catalog = '/catalog';
   static const promo = '/promo';
   static String section(String slug, {String? kind}) {
@@ -67,15 +73,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         navigatorContainerBuilder: (context, shell, children) => FadeBranches(currentIndex: shell.currentIndex, children: children),
         branches: [
           StatefulShellBranch(
-            routes: [GoRoute(path: '/', builder: (_, _) => const ChatScreen(isRootTab: true))],
-          ),
-          StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/blank',
+                path: '/',
                 builder: (_, s) => HomeScreen(initialAdd: s.uri.queryParameters['add']),
               ),
+              GoRoute(path: '/blank', redirect: (_, s) => Uri(path: '/', query: s.uri.hasQuery ? s.uri.query : null).toString()),
             ],
+          ),
+          StatefulShellBranch(
+            routes: [GoRoute(path: '/messages', builder: (_, _) => const ChatScreen(isRootTab: true))],
           ),
           StatefulShellBranch(
             routes: [
@@ -183,12 +190,16 @@ class _Tab {
 }
 
 const _tabs = [
-  _Tab(Art.chat, 'app.nav.chat'),
   _Tab(Art.note, 'app.nav.blank'),
+  _Tab(Art.chat, 'app.nav.chat'),
   _Tab(Art.grid, 'app.nav.catalog'),
   _Tab(Art.basket, 'app.nav.cart'),
   _Tab(Art.user, 'app.nav.profile'),
 ];
+
+const _chatTabIndex = 1;
+const _catalogTabIndex = 2;
+const _cartTabIndex = 3;
 
 /// Оболочка вкладок с нижней навигацией.
 class AppShell extends ConsumerStatefulWidget {
@@ -202,7 +213,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   void _syncChatActive(int index) {
-    final active = index == 0;
+    final active = index == _chatTabIndex;
     ref.read(chatActiveProvider.notifier).setActive(active);
     if (active) ref.read(chatUnreadCountProvider.notifier).reset();
   }
@@ -219,8 +230,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   void didUpdateWidget(covariant AppShell old) {
     super.didUpdateWidget(old);
     if (old.shell.currentIndex != widget.shell.currentIndex) {
+      final leftCatalog = old.shell.currentIndex == _catalogTabIndex;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _syncChatActive(widget.shell.currentIndex);
+        if (!mounted) return;
+        _syncChatActive(widget.shell.currentIndex);
+        if (leftCatalog) ref.read(catalogLeftProvider.notifier).bump();
       });
     }
   }
@@ -268,7 +282,7 @@ class AppBottomNav extends ConsumerWidget {
       onTap: onTap,
       items: [
         for (var i = 0; i < _tabs.length; i++)
-          _navItem(context, _tabs[i], i == 0 ? chatUnread : (i == 3 ? cartCount : 0)),
+          _navItem(context, _tabs[i], i == _chatTabIndex ? chatUnread : (i == _cartTabIndex ? cartCount : 0)),
       ],
     );
   }

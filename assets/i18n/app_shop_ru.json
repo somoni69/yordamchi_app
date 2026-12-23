@@ -17,7 +17,7 @@
       "clear": "Очистить корзину",
       "clearTitle": "Очистить корзину?",
       "clearConfirm": "Очистить",
-      "showAllCategories": "Показать все разделы ({count})",
+      "showAllCategories": "Показать все ({count})",
       "showLessCategories": "Свернуть"
     }
   }

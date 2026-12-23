@@ -41,9 +41,15 @@ class ChatMeta {
     this.note,
     this.links,
     this.mapUrl,
+    this.event,
+    this.state,
+    this.orderNumber,
+    this.canAdd = true,
+    this.resultOrderId,
+    this.resultOrderNumber,
   });
 
-  /// selection | address | status | autoreply | ...
+  /// selection | address | status | autoreply | addition | ...
   final String? kind;
   final String? orderId;
   final String? requestId;
@@ -59,6 +65,25 @@ class ChatMeta {
   final String? note;
   final MapLinksData? links;
   final String? mapUrl;
+
+  /// Автоответ (`kind == 'autoreply'`): `accepted` — список принят, `added` — товары добавлены к заказу.
+  final String? event;
+
+  /// Клиент прислал товары, а заказ ещё подбирают (`kind == 'addition'`): pending | working | added | new.
+  final String? state;
+  final int? orderNumber;
+
+  /// К этому заказу ещё можно добавить; false — остался только новый заказ.
+  final bool canAdd;
+
+  /// Куда товары попали в итоге.
+  final String? resultOrderId;
+  final int? resultOrderNumber;
+
+  bool get isAddition => kind == 'addition' && (orderId ?? '').isNotEmpty;
+
+  /// Новый статус заказа «подтверждён» (`kind == 'status'`).
+  bool get isConfirmedStatus => kind == 'status' && status == 'CONFIRMED';
 
   bool get isSelection => kind == 'selection' && token != null && token!.isNotEmpty;
   bool get isAddress => kind == 'address' && (address ?? '').isNotEmpty;
@@ -78,6 +103,12 @@ class ChatMeta {
     note: asStringOrNull(j['note']),
     links: MapLinksData.fromJsonOrNull(j['links']),
     mapUrl: asStringOrNull(j['mapUrl']),
+    event: asStringOrNull(j['event']),
+    state: asStringOrNull(j['state']),
+    orderNumber: asIntOrNull(j['orderNumber']),
+    canAdd: asBool(j['canAdd'], true),
+    resultOrderId: asStringOrNull(j['resultOrderId']),
+    resultOrderNumber: asIntOrNull(j['resultOrderNumber']),
   );
 }
 
@@ -232,7 +263,8 @@ class ChatState {
   }
 }
 
-/// POST /chat/messages → `{kind:"list", orderId, messages}` | `{kind:"message", messages}`.
+/// POST /chat/messages → `{kind:"list", orderId, messages}` | `{kind:"message", messages}` |
+/// `{kind:"ask", messages}` — заказ ещё подбирают, под сообщением кнопки «Добавить к заказу» и «Новый заказ».
 class ChatSendResult {
   const ChatSendResult({required this.kind, this.orderId, this.messages = const []});
 

@@ -9,6 +9,7 @@ import '../../data/models/customer.dart';
 import 'app_button.dart';
 import 'app_text_field.dart';
 import 'icon3d.dart';
+import 'section_title.dart';
 import 'toast.dart';
 
 /// Слова, которые есть в любом адресе Душанбе и не говорят курьеру, куда ехать.
@@ -27,6 +28,27 @@ bool isVagueAddress(String text) {
   final words = text.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty && !_tooGeneralAddressWords.contains(w));
   final rest = words.join();
   return rest.length < 3 || !RegExp(r'\p{L}', unicode: true).hasMatch(rest);
+}
+
+/// По адресу курьер приедет: есть улица, ориентир или точка на карте (зеркало `isUsableAddress` на сервере).
+bool isUsablePlace({required String text, String? landmark, bool hasPoint = false}) =>
+    hasPoint || (landmark ?? '').trim().isNotEmpty || !isVagueAddress(text);
+
+bool isUsableAddress(Address a) => isUsablePlace(text: a.text, landmark: a.landmark, hasPoint: a.hasPoint);
+
+/// Сохранённые адреса, которые можно предложить для доставки («Tajikistan» сервер не примет).
+List<Address> usableAddresses(List<Address>? list) => (list ?? const <Address>[]).where(isUsableAddress).toList();
+
+/// Адрес по умолчанию из списка, иначе первый.
+Address? preferredAddress(List<Address> list) => list.where((a) => a.isDefault).firstOrNull ?? list.firstOrNull;
+
+/// Черновик, когда годных сохранённых адресов нет: негодный адрес профиля подставляется в поле —
+/// клиент допишет улицу или ориентир; иначе — последний введённый на этом устройстве.
+AddressDraft draftForUnsaved(List<Address>? saved, {String? prefsAddress, String? prefsLandmark}) {
+  final local = (prefsAddress ?? '').trim();
+  final toFix = usableAddresses(saved).isEmpty ? preferredAddress(saved ?? const <Address>[]) : null;
+  if (toFix != null && !isUsablePlace(text: local, landmark: prefsLandmark)) return AddressDraft(text: toFix.text);
+  return AddressDraft(text: local, landmark: (prefsLandmark ?? '').trim());
 }
 
 /// Вариант метки адреса: «Дом», «Работа», своя подпись или без метки.
@@ -172,6 +194,15 @@ class _AddressFieldsState extends ConsumerState<AddressFields> {
   late final TextEditingController _landmark = TextEditingController(text: widget.value.landmark);
   bool _locating = false;
 
+  /// Адрес, подставленный не самим клиентом (из профиля). Пока он не уточнён — просим дописать.
+  late String _prefilled = widget.value.text;
+
+  bool get _needsFix {
+    final v = widget.value;
+    final t = v.text.trim();
+    return widget.error == null && t.isNotEmpty && t == _prefilled.trim() && !isUsablePlace(text: t, landmark: v.landmark, hasPoint: v.hasPoint);
+  }
+
   @override
   void didUpdateWidget(covariant AddressFields old) {
     super.didUpdateWidget(old);
@@ -182,6 +213,7 @@ class _AddressFieldsState extends ConsumerState<AddressFields> {
       );
     }
     if (widget.value.text != _text.text) {
+      _prefilled = widget.value.text;
       _text.value = TextEditingValue(
         text: widget.value.text,
         selection: TextSelection.collapsed(offset: widget.value.text.length),
@@ -285,6 +317,10 @@ class _AddressFieldsState extends ConsumerState<AddressFields> {
           ],
           const SizedBox(height: 12),
         ],
+        if (_needsFix) ...[
+          InfoBox.amber(key: const ValueKey('address-note'), icon: LucideIcons.mapPin, text: context.t('address.fixVague')),
+          const SizedBox(height: 10),
+        ],
         AppTextField(
           key: const ValueKey('addr-text'),
           controller: _text,
@@ -342,6 +378,7 @@ class _AddressFieldsState extends ConsumerState<AddressFields> {
           key: const ValueKey('addr-landmark'),
           controller: _landmark,
           label: context.t('address.landmark'),
+          labelNote: context.t('request.optional'),
           placeholder: context.t('address.landmarkPlaceholder'),
           enabled: en,
           maxLength: 200,
@@ -396,19 +433,13 @@ class AddressChoice extends StatelessWidget {
       children: [
         Text(context.t('address.choose'), style: AppText.text(size: 14, weight: FontWeight.w500, color: AppColors.ink2)),
         const SizedBox(height: 8),
-        for (final a in saved) ...[
-          _SavedAddressOption(
-            address: a,
-            selected: selectedId == a.id,
-            enabled: enabled,
-            onTap: () => onSelect(a.id),
-          ),
-          const SizedBox(height: 8),
-        ],
-        _NewAddressToggle(
-          selected: selectedId == null,
+        AddressOptions(
+          options: saved,
+          selectedId: selectedId,
           enabled: enabled,
-          onTap: () => onSelect(null),
+          onSelect: (a) => onSelect(a.id),
+          otherLabel: context.t('address.newAddress'),
+          onOther: () => onSelect(null),
         ),
         if (selectedId == null) ...[
           const SizedBox(height: 12),
@@ -422,6 +453,48 @@ class AddressChoice extends StatelessWidget {
         ] else if (error != null) ...[
           const SizedBox(height: 6),
           Text(error!, style: AppText.text(size: 13, color: AppColors.pomegranate)),
+        ],
+      ],
+    );
+  }
+}
+
+/// Адреса строками с кружком: каждый виден целиком и один раз — с меткой, ориентиром и точкой.
+class AddressOptions extends StatelessWidget {
+  const AddressOptions({
+    super.key,
+    required this.options,
+    required this.selectedId,
+    required this.onSelect,
+    this.otherLabel,
+    this.onOther,
+    this.enabled = true,
+  });
+
+  final List<Address> options;
+
+  /// null — клиент вводит другой адрес.
+  final String? selectedId;
+  final ValueChanged<Address> onSelect;
+
+  /// Последняя строка «Новый адрес» / «Другой адрес»; без неё — только выбор из списка.
+  final String? otherLabel;
+  final VoidCallback? onOther;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (i, a) in options.indexed) ...[
+          if (i > 0) const SizedBox(height: 8),
+          _SavedAddressOption(address: a, selected: selectedId == a.id, enabled: enabled, onTap: () => onSelect(a)),
+        ],
+        if (otherLabel != null && onOther != null) ...[
+          const SizedBox(height: 8),
+          _NewAddressToggle(label: otherLabel!, selected: selectedId == null, enabled: enabled, onTap: onOther!),
         ],
       ],
     );
@@ -483,7 +556,7 @@ class _SavedAddressOption extends StatelessWidget {
                         address.text,
                         style: AppText.text(size: 14.5, color: AppColors.ink, height: 1.35),
                       ),
-                      if (landmark.isNotEmpty) ...[
+                      if (landmark.isNotEmpty && landmark != address.text.trim()) ...[
                         const SizedBox(height: 2),
                         Text(
                           context.t('address.landmarkLine', {'v': landmark}),
@@ -510,8 +583,9 @@ class _SavedAddressOption extends StatelessWidget {
 }
 
 class _NewAddressToggle extends StatelessWidget {
-  const _NewAddressToggle({required this.selected, required this.enabled, required this.onTap});
+  const _NewAddressToggle({required this.label, required this.selected, required this.enabled, required this.onTap});
 
+  final String label;
   final bool selected;
   final bool enabled;
   final VoidCallback onTap;
@@ -538,7 +612,7 @@ class _NewAddressToggle extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    context.t('address.newAddress'),
+                    label,
                     style: AppText.text(size: 14, weight: FontWeight.w600, color: selected ? AppColors.lapis : AppColors.ink2),
                   ),
                 ),

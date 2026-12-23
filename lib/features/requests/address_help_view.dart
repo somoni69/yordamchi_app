@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -15,6 +16,7 @@ import '../../core/i18n/i18n.dart';
 import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/models.dart';
+import '../../data/repositories/profile_repo.dart';
 import '../../data/repositories/requests_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
@@ -89,9 +91,10 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
   final _destination = TextEditingController();
   final _destFocus = FocusNode();
   final _description = TextEditingController();
-  final _landmark = TextEditingController();
   final _name = TextEditingController();
   final _phone = TextEditingController(text: '+992 ');
+  String? _autoName;
+  String? _autoPhone;
 
   AddressKind? _kind;
   GeoPoint? _point;
@@ -105,6 +108,11 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
     super.initState();
     _kind = widget.initialKind;
     _prefill(ref.read(sessionProvider));
+    // Имя и телефон могли поменять на другом устройстве — тихо освежаем профиль.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(sessionProvider) == null) return;
+      unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
+    });
   }
 
   @override
@@ -123,7 +131,6 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
     _destination.dispose();
     _destFocus.dispose();
     _description.dispose();
-    _landmark.dispose();
     _name.dispose();
     _phone.dispose();
     super.dispose();
@@ -131,13 +138,14 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
 
   void _prefill(CustomerProfile? p) {
     final prefs = ref.read(deliveryPrefsProvider);
-    if (_name.text.trim().isEmpty) {
+    // Профиль важнее прошлой заявки и приходит позже неё: своё подставленное значение обновляем, введённое клиентом — нет.
+    if (_name.text.trim().isEmpty || _name.text == _autoName) {
       final n = (p?.name ?? '').trim().isNotEmpty ? p!.name!.trim() : prefs.name;
-      if (n != null && n.isNotEmpty) _name.text = n;
+      if (n != null && n.isNotEmpty) _name.text = _autoName = n;
     }
-    if (_phone.text.trim().length <= 5) {
+    if (_phone.text.trim().length <= 5 || _phone.text == _autoPhone) {
       final ph = p?.effectivePhone ?? prefs.phone;
-      if (ph != null && ph.isNotEmpty) _phone.text = phoneMask(ph);
+      if (ph != null && ph.isNotEmpty) _phone.text = _autoPhone = phoneMask(ph);
     }
   }
 
@@ -266,7 +274,6 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
         addressKind: kind,
         destination: kind == AddressKind.findPlace ? _destination.text : null,
         description: _description.text,
-        landmark: kind == AddressKind.whereAmI ? _landmark.text : null,
         lat: hasPoint ? _point!.lat : null,
         lng: hasPoint ? _point!.lng : null,
         name: _name.text,
@@ -363,15 +370,6 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
                     textCapitalization: TextCapitalization.sentences,
                     onChanged: (_) => _clearError('description'),
                   ),
-                  const SizedBox(height: 14),
-                  AppTextField(
-                    key: const ValueKey('af-landmark'),
-                    controller: _landmark,
-                    label: context.t('addr.landmark'),
-                    placeholder: context.t('request.landmarkPlaceholder'),
-                    maxLength: 200,
-                    textInputAction: TextInputAction.next,
-                  ),
                 ] else ...[
                   AppTextField(
                     key: const ValueKey('af-destination'),
@@ -390,6 +388,7 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
                     key: const ValueKey('af-description'),
                     controller: _description,
                     label: context.t('addr.known'),
+                    labelNote: context.t('request.optional'),
                     placeholder: context.t('addr.knownPlaceholder'),
                     multiline: true,
                     minLines: 3,
@@ -398,6 +397,18 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
                     textCapitalization: TextCapitalization.sentences,
                   ),
                   const SizedBox(height: 14),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: context.t('addr.myPoint'),
+                          style: AppText.text(size: 14, weight: FontWeight.w500, color: AppColors.ink2),
+                        ),
+                        TextSpan(text: ' · ${context.t('request.optional')}', style: AppText.text(size: 13.5, color: AppColors.ink3)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   _GeoBlock(
                     hasPoint: hasPoint,
                     locating: _locating,

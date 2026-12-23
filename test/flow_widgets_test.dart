@@ -153,6 +153,8 @@ class FakeListsRepo extends ListsRepo {
     String? landmark,
     double? lat,
     double? lng,
+    String? addToOrderId,
+    String? repeatOfId,
   }) async {
     sent.add(text);
     return OrderView.fromJson({...sampleSelectionJson(status: 'LIST_RECEIVED'), 'id': 'new1'});
@@ -556,7 +558,7 @@ void main() {
       ]));
       await tester.pumpAndSettle();
       final tg = dicts.translator(AppLang.tg);
-      expect(find.text(tg.t('note.submit')), findsOneWidget);
+      expect(find.text(tg.t('start.send')), findsOneWidget);
       expect(find.textContaining(tg.t('chat.opens.tomorrow', {'time': '08:00'})), findsOneWidget);
       expect(find.text('TJ'), findsNothing); // переключатель языка убран с главной — он в «Настройках»
       expect(find.text('Маводи сохтмонӣ'), findsOneWidget);
@@ -566,7 +568,7 @@ void main() {
       expect(find.text('Нони тандирӣ'), findsOneWidget);
       expect(find.text('Себи сурх, Ҳисор'), findsOneWidget);
       expect(find.text('Мева ва сабзавоти тару тоза'), findsOneWidget);
-      expect(find.text(tg.t('how.s4.title')), findsOneWidget);
+      expect(find.text(tg.t('chat.how.s3')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

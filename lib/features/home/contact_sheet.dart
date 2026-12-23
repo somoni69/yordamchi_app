@@ -9,6 +9,7 @@ import '../../core/i18n/i18n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/customer.dart';
 import '../../shared/widgets/widgets.dart';
+import 'contact_draft.dart';
 
 /// Данные контактов и адреса, собранные в шторке после «Отправить».
 class ContactSheetResult {
@@ -42,11 +43,12 @@ bool isContactKnown(
   final hasPhone = (profile?.hasOrderPhone ?? false) || (profile?.hasPhone ?? false) || ((fallbackPhone ?? '').trim().isNotEmpty);
   if (!hasName || !hasPhone) return false;
   if (!needAddress) return true;
-  return (profile?.addresses.isNotEmpty ?? false) || fallbackAddresses.isNotEmpty;
+  return usableAddresses(profile?.addresses).isNotEmpty || usableAddresses(fallbackAddresses).isNotEmpty;
 }
 
 /// Шторка «Куда привезти?» / «Кому ответить?» после нажатия «Отправить» (ТЗ от 22.12.2026).
-/// Если закрыть шторку — черновик списка остаётся на месте.
+/// Телефон, имя, адрес, местоположение, ориентир; курсор сразу в первом пустом поле.
+/// Если закрыть шторку — и список, и введённое здесь остаются на месте.
 Future<ContactSheetResult?> showContactSheet(
   BuildContext context, {
   bool needAddress = true,
@@ -58,6 +60,7 @@ Future<ContactSheetResult?> showContactSheet(
   return showAppBottomSheet<ContactSheetResult>(
     context,
     title: context.t(needAddress ? 'contact.title' : 'contact.titleQuestion'),
+    scrollable: false,
     builder: (ctx) => _ContactSheetBody(
       needAddress: needAddress,
       initialName: initialName,
@@ -87,10 +90,17 @@ class _ContactSheetBody extends ConsumerStatefulWidget {
   ConsumerState<_ContactSheetBody> createState() => _ContactSheetBodyState();
 }
 
-class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
+class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with WidgetsBindingObserver {
   final _phoneKey = GlobalKey();
   final _addressKey = GlobalKey();
   final _nameKey = GlobalKey();
+  final _phoneFocus = FocusNode();
+  final _nameFocus = FocusNode();
+  final _addressFocus = FocusNode();
+  late final ContactDraft _kept = ref.read(contactDraftProvider);
+
+  /// Поле с ошибкой: клавиатура откроется чуть позже и уменьшит экран — покажем его ещё раз.
+  GlobalKey? _revealed;
 
   late final TextEditingController _phone;
   late final TextEditingController _name;
@@ -101,8 +111,8 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
   String? _nameErr;
 
   List<Address> _savedList(CustomerProfile? profile) {
-    if (profile != null && profile.addresses.isNotEmpty) return profile.addresses;
-    return widget.savedAddresses;
+    final own = usableAddresses(profile?.addresses);
+    return own.isNotEmpty ? own : usableAddresses(widget.savedAddresses);
   }
 
   @override
@@ -111,35 +121,86 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
     final p = ref.read(sessionProvider);
     final prefs = ref.read(deliveryPrefsProvider);
     final knownName = (widget.initialName ?? p?.name ?? prefs.name ?? '').trim();
-    _name = TextEditingController(text: knownName);
+    _name = TextEditingController(text: _kept.name ?? knownName);
 
     final rawPhone = (p?.effectivePhoneFormatted ?? '').isNotEmpty
         ? p!.effectivePhoneFormatted
         : (widget.initialPhone ?? prefs.phone ?? '');
-    _phone = TextEditingController(text: rawPhone.trim().isNotEmpty ? phoneMask(rawPhone) : '+992 ');
+    final keptPhone = (p?.hasPhone ?? false) ? null : _kept.phone;
+    _phone = TextEditingController(text: keptPhone ?? (rawPhone.trim().isNotEmpty ? phoneMask(rawPhone) : '+992 '));
 
     final saved = _savedList(p);
-    final def = saved.where((a) => a.isDefault).firstOrNull ?? saved.firstOrNull;
+    final def = preferredAddress(saved);
     _selectedAddressId = def?.id;
-    _draft = AddressDraft(
-      text: def == null ? (prefs.address ?? '') : '',
-      landmark: def == null ? (prefs.landmark ?? '') : '',
-    );
+    _draft = def == null
+        ? _kept.address ?? draftForUnsaved(
+            (p?.addresses.isNotEmpty ?? false) ? p!.addresses : widget.savedAddresses,
+            prefsAddress: prefs.address,
+            prefsLandmark: prefs.landmark,
+          )
+        : const AddressDraft();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusFirst(verified: p?.hasPhone ?? false, hasSaved: saved.isNotEmpty);
+    });
+  }
+
+  /// Курсор сразу в телефоне, после «+992 »; телефон уже известен — в первом пустом поле.
+  void _focusFirst({required bool verified, required bool hasSaved}) {
+    if (!verified && !phoneValid(_phone.text)) {
+      _phoneFocus.requestFocus();
+    } else if (_name.text.trim().isEmpty) {
+      _nameFocus.requestFocus();
+    } else if (widget.needAddress && !hasSaved && _draft.text.trim().isEmpty && !_draft.hasPoint) {
+      _addressFocus.requestFocus();
+    }
+  }
+
+  void _setDraft(AddressDraft d) {
+    setState(() {
+      _draft = d;
+      _addrErr = null;
+    });
+    _keep();
+  }
+
+  @override
+  void didChangeMetrics() {
+    final key = _revealed;
+    if (key != null) _show(key);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _phoneFocus.dispose();
+    _nameFocus.dispose();
+    _addressFocus.dispose();
     _phone.dispose();
     _name.dispose();
     super.dispose();
   }
 
-  void _reveal(GlobalKey key) {
-    final ctx = key.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(ctx, duration: AppMotion.normal, curve: AppMotion.curve, alignment: 0.25);
-    }
+  /// Показать незаполненное поле целиком: подпись, поле с курсором и текст ошибки под ним.
+  void _reveal(GlobalKey key, FocusNode focus) {
+    focus.requestFocus();
+    _revealed = key;
+    _show(key);
   }
+
+  void _show(GlobalKey key) {
+    // текст ошибки появляется после перерисовки
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = key.currentContext;
+      if (!mounted || ctx == null) return;
+      Scrollable.ensureVisible(ctx, duration: AppMotion.normal, curve: AppMotion.curve, alignment: 0.1);
+    });
+  }
+
+  void _keep() => _kept
+    ..phone = _phone.text
+    ..name = _name.text
+    ..address = _draft;
 
   void _submit() {
     final profile = ref.read(sessionProvider);
@@ -169,18 +230,9 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
       _nameErr = ne;
     });
 
-    if (pe != null) {
-      _reveal(_phoneKey);
-      return;
-    }
-    if (ae != null) {
-      _reveal(_addressKey);
-      return;
-    }
-    if (ne != null) {
-      _reveal(_nameKey);
-      return;
-    }
+    if (pe != null) return _reveal(_phoneKey, _phoneFocus);
+    if (ne != null) return _reveal(_nameKey, _nameFocus);
+    if (ae != null) return _reveal(_addressKey, _addressFocus);
 
     Navigator.of(context).pop(
       ContactSheetResult(
@@ -198,7 +250,7 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
     final hasVerifiedPhone = profile?.hasPhone ?? false;
     final saved = _savedList(profile);
 
-    return Column(
+    final fields = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -209,6 +261,7 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
           child: AppTextField(
             key: const ValueKey('contact-phone'),
             controller: _phone,
+            focusNode: _phoneFocus,
             label: context.t('contact.phone'),
             error: _phoneErr,
             enabled: !hasVerifiedPhone,
@@ -218,8 +271,29 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
             style: tabular(AppText.input),
             textInputAction: TextInputAction.next,
             onChanged: (_) {
+              _keep();
               if (_phoneErr != null) setState(() => _phoneErr = null);
             },
+          ),
+        ),
+        const SizedBox(height: 14),
+        KeyedSubtree(
+          key: _nameKey,
+          child: AppTextField(
+            key: const ValueKey('contact-name'),
+            controller: _name,
+            focusNode: _nameFocus,
+            label: context.t('contact.name'),
+            error: _nameErr,
+            maxLength: 80,
+            textCapitalization: TextCapitalization.words,
+            autofillHints: const [AutofillHints.name],
+            textInputAction: widget.needAddress ? TextInputAction.next : TextInputAction.done,
+            onChanged: (_) {
+              _keep();
+              if (_nameErr != null) setState(() => _nameErr = null);
+            },
+            onSubmitted: widget.needAddress ? null : (_) => _submit(),
           ),
         ),
         if (widget.needAddress) ...[
@@ -230,11 +304,9 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
                 ? AddressFields(
                     value: _draft,
                     error: _addrErr,
-                    showLabels: true,
-                    onChanged: (d) => setState(() {
-                      _draft = d;
-                      if (_addrErr != null) _addrErr = null;
-                    }),
+                    showLabels: false,
+                    textFocusNode: _addressFocus,
+                    onChanged: _setDraft,
                     onSubmitted: _submit,
                   )
                 : AddressChoice(
@@ -242,36 +314,24 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
                     selectedId: _selectedAddressId,
                     onSelect: (id) => setState(() {
                       _selectedAddressId = id;
-                      if (_addrErr != null) _addrErr = null;
+                      _addrErr = null;
                     }),
                     draft: _draft,
-                    onDraftChanged: (d) => setState(() {
-                      _draft = d;
-                      if (_addrErr != null) _addrErr = null;
-                    }),
+                    onDraftChanged: _setDraft,
                     error: _addrErr,
                   ),
           ),
         ],
-        const SizedBox(height: 14),
-        KeyedSubtree(
-          key: _nameKey,
-          child: AppTextField(
-            key: const ValueKey('contact-name'),
-            controller: _name,
-            label: context.t('contact.name'),
-            error: _nameErr,
-            maxLength: 80,
-            textCapitalization: TextCapitalization.words,
-            autofillHints: const [AutofillHints.name],
-            textInputAction: TextInputAction.done,
-            onChanged: (_) {
-              if (_nameErr != null) setState(() => _nameErr = null);
-            },
-            onSubmitted: (_) => _submit(),
-          ),
-        ),
-        const SizedBox(height: 20),
+      ],
+    );
+
+    // Кнопка под прокруткой: всегда на виду и не закрывает собой поля и тексты ошибок.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(child: SingleChildScrollView(child: fields)),
+        const SizedBox(height: 12),
         AppButton(
           key: const ValueKey('contact-submit'),
           label: widget.submitLabel,
@@ -280,7 +340,6 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> {
           expand: true,
           onPressed: _submit,
         ),
-        const SizedBox(height: 8),
       ],
     );
   }

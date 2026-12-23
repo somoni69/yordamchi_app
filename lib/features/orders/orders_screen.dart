@@ -7,7 +7,6 @@ import '../../core/api/api_client.dart';
 import '../../core/api/session.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
-import '../../core/realtime/realtime.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/order.dart';
 import '../../data/repositories/lists_repo.dart';
@@ -15,6 +14,7 @@ import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
+import 'repeat_order.dart';
 
 /// История заказов /orders (вкладка): страницы по 20, бесконечная прокрутка, «Повторить»,
 /// обновление по `order:changed` и pull-to-refresh. Гостя ради пустого списка не создаём.
@@ -104,6 +104,18 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     }
   }
 
+  /// Свежая первая страница поверх показанного списка: прокрутка и подгруженные страницы остаются на месте.
+  void _mergeFresh(List<OrderListItem> fresh) {
+    if (!_loaded || _loading || fresh.isEmpty) return;
+    final ids = fresh.map((o) => o.id).toSet();
+    setState(() {
+      _error = null;
+      _items
+        ..removeWhere((o) => ids.contains(o.id))
+        ..insertAll(0, fresh);
+    });
+  }
+
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore || _moreError != null) return;
     final seq = _seq;
@@ -126,23 +138,15 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
 
   Future<void> _repeat(OrderListItem o) async {
     setState(() => _repeating = o.id);
-    try {
-      final d = await ref.read(listsRepoProvider).repeatOrder(o.id);
-      if (!mounted) return;
-      ref.invalidate(lastOrderProvider);
-      context.go(AppRoutes.order(d.id));
-      _reload();
-    } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _repeating = null);
-    }
+    await openRepeatInList(context, ref, o.id);
+    if (mounted) setState(() => _repeating = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<AsyncValue<OrderChangedEvent>>(orderChangedStreamProvider, (_, next) {
-      if (next.value != null) _reload();
+    // Статусы обновляются сами: по событию и раз в полминуты (см. myOrdersProvider).
+    ref.listen<AsyncValue<List<OrderListItem>>>(myOrdersProvider, (_, next) {
+      if (next is AsyncData<List<OrderListItem>>) _mergeFresh(next.value);
     });
     ref.listen<String?>(sessionProvider.select((p) => p?.id), (prev, next) {
       if (prev != next) _reload();
@@ -234,7 +238,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   );
 }
 
-/// Строка истории: превью, «Заказ №N» + бейдж, «дата · заголовок», сумма, «Повторить».
+/// Карточка истории: «Заказ №N» и сумма → статус → «дата · товары» → фото и «Повторить».
 class OrderRow extends StatelessWidget {
   const OrderRow({super.key, required this.order, this.onTap, this.onRepeat, this.repeating = false});
 
@@ -248,6 +252,9 @@ class OrderRow extends StatelessWidget {
     final o = order;
     final lang = context.lang.code;
     final canRepeat = o.canRepeat && !o.status.isActive;
+    // Нижняя строка: фото и/или «Повторить»; без неё стрелка стоит справа от статуса.
+    final footer = o.preview.isNotEmpty || canRepeat;
+    const chevron = Icon(LucideIcons.chevronRight, size: 20, color: AppColors.ink3);
     final radius = BorderRadius.circular(22);
     final subtitle = [dateTime(o.createdAt, lang), o.title].where((s) => s.isNotEmpty).join(' · ');
     return Material(
@@ -265,53 +272,57 @@ class OrderRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
                 children: [
-                  OrderPreviewCircles(urls: o.preview),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(context.t('order.title', {'n': o.number}), style: AppText.cardTitle),
-                        const SizedBox(height: 4),
-                        StatusBadge(status: o.status, listView: true),
-                        if (subtitle.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            subtitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.text(size: 13.5, color: AppColors.ink3, height: 1.35),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                  Expanded(child: Text(context.t('order.title', {'n': o.number}), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.cardTitle)),
+                  if (o.total > 0) ...[
+                    const SizedBox(width: 12),
+                    Text(money(o.total, lang), style: tabular(AppText.display(size: 18, weight: FontWeight.w600))),
+                  ],
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      o.total > 0 ? money(o.total, lang) : context.t('app.flow.orders.noTotal'),
-                      style: tabular(AppText.display(size: 18, weight: FontWeight.w600)),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: StatusBadge(status: o.status, listView: true),
                     ),
                   ),
-                  if (canRepeat)
-                    AppButton(
-                      label: context.t('order.repeat'),
-                      icon: LucideIcons.rotateCcw,
-                      variant: AppButtonVariant.outline,
-                      size: AppButtonSize.sm,
-                      loading: repeating,
-                      onPressed: onRepeat,
-                    )
-                  else
-                    const Icon(LucideIcons.chevronRight, size: 20, color: AppColors.ink3),
+                  if (!footer) chevron,
                 ],
               ),
+              if (subtitle.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  subtitle,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.text(size: 13.5, color: AppColors.ink3, height: 1.35),
+                ),
+              ],
+              if (footer) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (o.preview.isNotEmpty) OrderPreviewCircles(urls: o.preview),
+                    const Spacer(),
+                    if (canRepeat)
+                      AppButton(
+                        label: context.t('order.repeat'),
+                        icon: LucideIcons.rotateCcw,
+                        variant: AppButtonVariant.outline,
+                        size: AppButtonSize.sm,
+                        loading: repeating,
+                        onPressed: onRepeat,
+                      )
+                    else
+                      chevron,
+                  ],
+                ),
+              ],
             ],
           ),
         ),

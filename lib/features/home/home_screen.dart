@@ -7,32 +7,45 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
-import '../../core/api/api_client.dart';
+import '../../core/api/session.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/order.dart';
 import '../../data/models/product.dart';
 import '../../data/models/section.dart';
 import '../../data/models/settings.dart';
 import '../../data/repositories/catalog_repo.dart';
-import '../../data/repositories/lists_repo.dart';
 import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../cart/cart_controller.dart';
-import '../orders/order_widgets.dart';
 import '../orders/orders_providers.dart';
+import '../orders/repeat_order.dart';
 import '../profile/profile_widgets.dart';
+import 'list_draft.dart';
 import 'list_note.dart';
 
-/// Главная: шапка (знак), рекламный баннер, плитки разделов, «записка» со списком,
-/// поиск, последний заказ, акции, новинки, категории, популярное, «Как это работает».
-class HomeScreen extends ConsumerWidget {
+/// Главная: заказ в работе, поле «Что вам привезти?», «Повторить прошлый заказ»; новому посетителю — «Как это работает».
+/// Ниже витрина: поиск, разделы, категории, акции, популярное, баннер, новинки.
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key, this.initialAdd});
 
-  /// Слово, перенесённое из пустого поиска (`/blank?add=…`).
+  /// Слово, перенесённое из пустого поиска (`/?add=…`).
   final String? initialAdd;
 
-  Future<void> _refresh(WidgetRef ref) async {
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
     ref.invalidate(bannersProvider);
     ref.invalidate(sectionsProvider);
     ref.invalidate(promotionsProvider);
@@ -40,15 +53,20 @@ class HomeScreen extends ConsumerWidget {
     ref.invalidate(popularProductsProvider);
     ref.invalidate(categoriesProvider);
     ref.invalidate(publicSettingsProvider);
-    ref.invalidate(lastOrderProvider);
+    ref.invalidate(myOrdersProvider);
     try {
       await ref.read(promotionsProvider.future);
     } catch (_) {}
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    // «Повторить»: товары легли в поле списка — показываем его.
+    ref.listen<RepeatOf?>(listDraftProvider.select((d) => d.repeatOf), (_, next) {
+      if (next != null && _scroll.hasClients) _scroll.jumpTo(0);
+    });
     final settings = ref.watch(publicSettingsProvider).value;
+    final known = ref.watch(sessionProvider.select((p) => p?.onboarded ?? false));
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
@@ -65,32 +83,34 @@ class HomeScreen extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         color: AppColors.lapis,
-        onRefresh: () => _refresh(ref),
+        onRefresh: _refresh,
         child: ListView(
+          controller: _scroll,
           padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           children: [
-            _BannersSection(intervalSec: settings?.bannerIntervalSec ?? 5),
-            const _SectionsSection(),
+            const _CurrentOrderCard(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpacing.page, 18, AppSpacing.page, 0),
-              child: _Hero(settings: settings, initialAdd: initialAdd),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
+              child: _Hero(settings: settings, initialAdd: widget.initialAdd, known: known),
+            ),
+            const _RepeatLastCard(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
+              child: known ? _TrustRow(deliveryFee: settings?.deliveryFee) : _HowItWorksCard(deliveryFee: settings?.deliveryFee),
             ),
             const SizedBox(height: 18),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: AppSpacing.page),
               child: _CatalogSearchField(),
             ),
-            const _LastOrderSection(),
-            const _PromotionsSection(),
-            const _NewProductsSection(),
+            const _SectionsSection(),
             const _CategoriesSection(),
+            const _PromotionsSection(),
             const _PopularProductsSection(),
-            const SizedBox(height: 28),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.page),
-              child: HowItWorks(),
-            ),
+            const SizedBox(height: 16),
+            _BannersSection(intervalSec: settings?.bannerIntervalSec ?? 5),
+            const _NewProductsSection(),
           ],
         ),
       ),
@@ -99,9 +119,12 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.settings, this.initialAdd});
+  const _Hero({required this.settings, required this.known, this.initialAdd});
 
   final PublicSettings? settings;
+
+  /// Постоянный клиент (есть имя, телефон и адрес). Новому посетителю комментарий не показываем, чтобы не отвлекать.
+  final bool known;
   final String? initialAdd;
 
   @override
@@ -115,28 +138,18 @@ class _Hero extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(context.t('hero.kicker'), style: AppText.handnote.copyWith(height: 1)),
-        const SizedBox(height: 6),
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(text: '${context.t('hero.title1')} '),
-              TextSpan(
-                text: context.t('hero.title2'),
-                style: const TextStyle(color: AppColors.lapis),
-              ),
-            ],
-          ),
-          style: AppText.pageTitle,
-        ),
+        Text(context.t('start.title'), style: AppText.pageTitle),
         if (offHours) ...[
           const SizedBox(height: 14),
           InfoBox.amber(icon: LucideIcons.moon, text: context.t('app.flow.home.offHours', {'when': when})),
         ],
-        const SizedBox(height: 18),
-        ListNote(sendViaChat: true, initialAdd: initialAdd),
-        const SizedBox(height: 16),
-        _TrustRow(deliveryFee: settings?.deliveryFee),
+        const SizedBox(height: 10),
+        ListNote(
+          sendViaChat: true,
+          initialAdd: initialAdd,
+          submitLabel: context.t('start.send'),
+          showCommentButton: known,
+        ),
       ],
     );
   }
@@ -225,94 +238,137 @@ class _CatalogSearchField extends StatelessWidget {
   }
 }
 
-class _LastOrderSection extends ConsumerStatefulWidget {
-  const _LastOrderSection();
+/// Карточка заказа, который сейчас в работе: номер, сумма и что с ним. Нет такого заказа — ничего.
+class _CurrentOrderCard extends ConsumerWidget {
+  const _CurrentOrderCard();
 
   @override
-  ConsumerState<_LastOrderSection> createState() => _LastOrderSectionState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = activeOrdersByUrgency(ref.watch(myOrdersProvider).value ?? const []);
+    if (active.isEmpty) return const SizedBox.shrink();
+    final o = active.first;
+    final check = o.status == OrderStatus.awaitingClient;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            container: true,
+            label: context.t('start.current'),
+            child: _HomeActionCard(
+              key: const ValueKey('home-current-order'),
+              art: o.status == OrderStatus.withCourier ? Art.bike : Art.receipt,
+              color: check ? AppColors.apricot : null,
+              caption: [
+                context.t('order.title', {'n': o.number}),
+                if (o.total > 0) money(o.total, context.lang.code),
+              ].join(' · '),
+              title: context.t(check ? 'order.selectionReady' : o.status.i18nKey),
+              onTap: () => context.go(AppRoutes.order(o.id)),
+            ),
+          ),
+          if (active.length > 1)
+            AppButton(
+              label: context.t('start.moreOrders', {'count': active.length - 1}),
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.sm,
+              onPressed: () => context.go(AppRoutes.orders),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
-class _LastOrderSectionState extends ConsumerState<_LastOrderSection> {
+/// «Повторить прошлый заказ»: последний доставленный. Нажатие ничего не заказывает — товары ложатся в поле списка.
+class _RepeatLastCard extends ConsumerStatefulWidget {
+  const _RepeatLastCard();
+
+  @override
+  ConsumerState<_RepeatLastCard> createState() => _RepeatLastCardState();
+}
+
+class _RepeatLastCardState extends ConsumerState<_RepeatLastCard> {
   bool _repeating = false;
 
   Future<void> _repeat(OrderListItem o) async {
+    if (_repeating) return;
     setState(() => _repeating = true);
-    try {
-      final d = await ref.read(listsRepoProvider).repeatOrder(o.id);
-      if (!mounted) return;
-      ref.invalidate(lastOrderProvider);
-      context.go(AppRoutes.order(d.id));
-    } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _repeating = false);
-    }
+    await openRepeatInList(context, ref, o.id);
+    if (mounted) setState(() => _repeating = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final o = ref.watch(lastOrderProvider).value;
+    final o = repeatableOrder(ref.watch(myOrdersProvider).value ?? const []);
     if (o == null) return const SizedBox.shrink();
-    final lang = context.lang.code;
-    final canRepeat = o.canRepeat && !o.status.isActive;
-    final radius = BorderRadius.circular(AppRadii.card);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 28, AppSpacing.page, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 0),
+      child: _HomeActionCard(
+        key: const ValueKey('home-repeat-last'),
+        art: Art.refresh,
+        title: context.t('app.account.chat.repeatLast'),
+        subtitle: o.title,
+        loading: _repeating,
+        onTap: () => _repeat(o),
+      ),
+    );
+  }
+}
+
+/// Строка-карточка главной: 3D-иконка, подпись, крупный текст, шеврон.
+class _HomeActionCard extends StatelessWidget {
+  const _HomeActionCard({
+    super.key,
+    required this.art,
+    required this.title,
+    required this.onTap,
+    this.caption,
+    this.subtitle,
+    this.color,
+    this.loading = false,
+  });
+
+  final String art;
+  final String title;
+  final String? caption;
+  final String? subtitle;
+  final Color? color;
+  final bool loading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      color: color,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      onTap: loading ? null : onTap,
+      child: Row(
         children: [
-          SectionTitle(
-            title: context.t('app.flow.home.lastOrder'),
-            actionLabel: context.t('app.flow.orders.title'),
-            onAction: () => context.go(AppRoutes.orders),
-          ),
-          const SizedBox(height: 10),
-          Material(
-            color: AppColors.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: radius,
-              side: const BorderSide(color: AppColors.line),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => context.go(AppRoutes.order(o.id)),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    OrderPreviewCircles(urls: o.preview, size: 40),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(context.t('order.title', {'n': o.number}), style: AppText.cardTitle),
-                          const SizedBox(height: 4),
-                          StatusBadge(status: o.status, listView: true),
-                          if (o.total > 0) ...[
-                            const SizedBox(height: 4),
-                            Text(money(o.total, lang), style: tabular(AppText.text(size: 14, color: AppColors.ink2))),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (canRepeat)
-                      AppButton(
-                        label: context.t('order.repeat'),
-                        icon: LucideIcons.rotateCcw,
-                        variant: AppButtonVariant.soft,
-                        size: AppButtonSize.sm,
-                        loading: _repeating,
-                        onPressed: () => _repeat(o),
-                      )
-                    else
-                      const Icon(LucideIcons.chevronRight, size: 20, color: AppColors.ink3),
-                  ],
-                ),
-              ),
+          Icon3D(art, size: 40),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (caption != null) ...[
+                  Text(caption!, style: tabular(AppText.text(size: 13.5, color: color == null ? AppColors.ink2 : AppColors.ink))),
+                  const SizedBox(height: 2),
+                ],
+                Text(title, style: AppText.cardTitle),
+                if ((subtitle ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.hint),
+                ],
+              ],
             ),
           ),
+          const SizedBox(width: 8),
+          if (loading)
+            const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5))
+          else
+            Icon(LucideIcons.chevronRight, size: 20, color: color == null ? AppColors.ink3 : AppColors.ink),
         ],
       ),
     );
@@ -346,7 +402,7 @@ void openBannerLink(BuildContext context, String? rawLink) {
     context.push(normalized);
   } else if (path == AppRoutes.catalog || path.startsWith('/catalog/')) {
     context.go(normalized);
-  } else if (path == AppRoutes.blank || path == AppRoutes.cart || path == AppRoutes.orders || path == AppRoutes.requests || path == AppRoutes.profile) {
+  } else if (path == AppRoutes.home || path == AppRoutes.blank || path == AppRoutes.cart || path == AppRoutes.orders || path == AppRoutes.requests || path == AppRoutes.profile) {
     context.go(normalized);
   }
 }
@@ -914,78 +970,59 @@ class _CategoryTile extends StatelessWidget {
   }
 }
 
-/// «Как это работает» — 4 шага с рукописной цифрой.
-class HowItWorks extends StatelessWidget {
-  const HowItWorks({super.key});
+/// «Как это работает» в 3 шага — под полем списка, только новому посетителю.
+class _HowItWorksCard extends StatelessWidget {
+  const _HowItWorksCard({this.deliveryFee});
+
+  final double? deliveryFee;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(context.t('how.title'), style: AppText.sectionTitle),
-        const SizedBox(height: 6),
-        Text(context.t('how.subtitle'), style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45)),
-        const SizedBox(height: 14),
-        for (var n = 1; n <= 4; n++) ...[
-          if (n > 1) const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadii.card),
-              border: Border.all(color: AppColors.line),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Объёмная иконка шага + маленький номер в углу.
-                ExcludeSemantics(
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Icon3D(const [Art.note, Art.chat, Art.phoneCheck, Art.bike][n - 1], size: 48),
-                        Positioned(
-                          left: -4,
-                          top: -4,
-                          child: Container(
-                            width: 20,
-                            height: 20,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppColors.apricot,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.surface, width: 2),
-                            ),
-                            child: Text(
-                              '$n',
-                              style: tabular(AppText.text(size: 11, weight: FontWeight.w700, color: AppColors.ink, height: 1)),
-                            ),
-                          ),
-                        ),
-                      ],
+    final lang = context.lang.code;
+    return Semantics(
+      container: true,
+      label: context.t('chat.how.title'),
+      child: AppCard(
+        key: const ValueKey('home-how-it-works'),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.t('chat.how.title'), style: AppText.cardTitle),
+            const SizedBox(height: 8),
+            for (var n = 1; n <= 3; n++) ...[
+              if (n > 1) const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: AppColors.lapis, shape: BoxShape.circle),
+                    child: Text(
+                      '$n',
+                      style: tabular(AppText.text(size: 12, weight: FontWeight.w700, color: Colors.white, height: 1)),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(context.t('how.s$n.title'), style: AppText.cardTitle),
-                      const SizedBox(height: 4),
-                      Text(context.t('how.s$n.text'), style: AppText.text(size: 14.5, color: AppColors.ink2, height: 1.45)),
-                    ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(context.t('chat.how.s$n'), style: AppText.bodySm.copyWith(color: AppColors.ink, height: 1.35)),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              deliveryFee != null ? context.t('chat.how.note', {'fee': money(deliveryFee, lang)}) : context.t('chat.how.notePay'),
+              style: AppText.hint,
             ),
-          ),
-        ],
-      ],
+          ],
+        ),
+      ),
     );
   }
 }

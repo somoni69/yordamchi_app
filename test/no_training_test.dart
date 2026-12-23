@@ -12,7 +12,7 @@ import 'package:yordamchi/data/repositories/chat_repo.dart';
 import 'account_test_utils.dart';
 
 void main() {
-  testWidgets('ChatScreen onboarding shows 3-step HowItWorks with delivery fee in ru and tg at 360px', (tester) async {
+  testWidgets('HomeScreen shows a new visitor 3-step HowItWorks with delivery fee in ru and tg at 360px', (tester) async {
     for (final lang in ['ru', 'tg']) {
       useNarrowPhone(tester, height: 900);
       final env = await TestEnv.create(lang: lang);
@@ -22,8 +22,7 @@ void main() {
         'work': {'isOpen': true},
       });
       await tester.pumpWidget(
-        env.app(
-          const ChatScreen(isRootTab: true),
+        env.homeApp(
           overrides: [
             chatRepoProvider.overrideWithValue(FakeChatRepo(env.store, state)),
             chatMessageStreamProvider.overrideWith((ref) => const Stream<ChatMessage>.empty()),
@@ -33,7 +32,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const ValueKey('chat-how-it-works')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-how-it-works')), findsOneWidget);
       if (lang == 'ru') {
         expect(find.text('Как это работает'), findsOneWidget);
         expect(find.text('Напишите, что купить'), findsOneWidget);
@@ -127,11 +126,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Молҳоро интихоб мекунем'), findsOneWidget);
-    expect(find.text('Тасдиқи шуморо интизорем'), findsOneWidget);
-    expect(find.text('Халтаро ҷамъ мекунем'), findsOneWidget);
-    expect(find.text('Курйер дар роҳ аст'), findsOneWidget);
-    expect(find.text('Расонида шуд'), findsOneWidget);
+    // Шаги — одной строкой, на экране назван только текущий; остальные — для чтения с экрана.
+    for (final step in ['Молҳоро интихоб мекунем', 'Тасдиқи шуморо интизорем', 'Халтаро ҷамъ мекунем', 'Курйер дар роҳ аст', 'Расонида шуд']) {
+      expect(find.bySemanticsLabel(RegExp('^$step')), findsOneWidget);
+    }
+    expect(find.text('Молҳоро интихоб мекунем'), findsNothing);
+    expect(find.text('Расонида шуд · 11:00'), findsOneWidget);
     // Номер «5» заменён галочкой у доставленного заказа.
     expect(find.text('5'), findsNothing);
   });

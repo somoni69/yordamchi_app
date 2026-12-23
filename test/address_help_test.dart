@@ -257,7 +257,7 @@ void main() {
     expect(find.text('2ГИС'), findsOneWidget);
     expect(find.text('Google Харита'), findsOneWidget);
     expect(find.text('Харита'), findsOneWidget);
-    expect(find.text('Пӯшида шуд'), findsOneWidget);
+    expect(find.textContaining('Суроға фиристода шуд'), findsOneWidget);
 
     // Нажимаем «Боз ёрӣ лозим» и отправляем уточнение.
     await tester.ensureVisible(find.byKey(const ValueKey('addr-more-help-btn')));

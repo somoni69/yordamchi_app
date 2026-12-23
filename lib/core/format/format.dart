@@ -149,6 +149,10 @@ String dateTime(Object? date, [String lang = 'ru']) {
   return '${d.day} ${_monthName(d.month, lang)}, ${_two(d.hour)}:${_two(d.minute)}';
 }
 
+/// Сегодня — только время, раньше — с датой: «14:05» / «22 декабря, 11:25» (Asia/Dushanbe).
+String shortWhen(Object? date, [String lang = 'ru']) =>
+    dateOnly(date, lang) == dateOnly(DateTime.now(), lang) ? timeOnly(date) : dateTime(date, lang);
+
 /// «5 декабря» / «5 декабр» (Asia/Dushanbe).
 String dateOnly(Object? date, [String lang = 'ru']) {
   final d = toDushanbe(date);

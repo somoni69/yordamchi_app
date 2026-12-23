@@ -20,6 +20,7 @@ import '../chat/notify_buttons.dart';
 import '../profile/profile_widgets.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
+import 'repeat_order.dart';
 
 /// Заказ /orders/:id — ожидание подборки, шкала этапов, состав, суммы, действия
 /// (зеркало web pages/order/order-page.tsx). Обновляется по `order:changed` и поллингом (15 с / 60 с).
@@ -38,6 +39,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   bool _noSession = false;
   bool _cancelling = false;
   bool _repeating = false;
+  final _scroll = ScrollController();
   Timer? _poll;
   int _seq = 0;
 
@@ -61,6 +63,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -111,8 +114,9 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       if (!mounted) return;
       _seq++;
       setState(() => _order = d);
-      showToast(context, context.t('order.cancelled'), tone: ToastTone.success);
-      ref.invalidate(lastOrderProvider);
+      // «Вы отменили заказ» написано на самой странице — тост повторял бы то же самое.
+      if (_scroll.hasClients) unawaited(_scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve));
+      ref.invalidate(myOrdersProvider);
     } catch (e) {
       if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
     } finally {
@@ -122,16 +126,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
 
   Future<void> _repeat(OrderView o) async {
     setState(() => _repeating = true);
-    try {
-      final d = await ref.read(listsRepoProvider).repeatOrder(o.id);
-      if (!mounted) return;
-      ref.invalidate(lastOrderProvider);
-      context.go(AppRoutes.order(d.id));
-    } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _repeating = false);
-    }
+    await openRepeatInList(context, ref, o.id);
+    if (mounted) setState(() => _repeating = false);
   }
 
   @override
@@ -173,6 +169,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       color: AppColors.lapis,
       onRefresh: () => _load(),
       child: ListView(
+        controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 32 + MediaQuery.paddingOf(context).bottom),
         children: _content(context, o),
@@ -183,7 +180,11 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   static bool _isAccessError(ApiException e) => e.status == 401 || e.status == 403 || e.status == 404;
 
   List<Widget> _content(BuildContext context, OrderView o) {
-    const gap = SizedBox(height: 16);
+    const gap = SizedBox(height: 12);
+    // У отменённого заказа строки остаются такими же, какими были до отмены.
+    final pending = o.linesPending;
+    final request = (o.listComment ?? '').trim();
+    final listText = (o.listText ?? '').trim();
     final showRepeat =
         o.can.repeat && (o.status == OrderStatus.delivered || o.status == OrderStatus.closed || o.status == OrderStatus.cancelled);
     final visibleItems = o.items.where((i) => i.status != ItemStatus.removed).toList();
@@ -195,40 +196,47 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     );
 
     return [
-      // Статус слева, дата и время — у правого края; если не помещаются в строку
-      // (длинный статус, крупный шрифт), дата переносится вниз, ничего не обрезается.
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 6,
-        children: [
-          StatusBadge(status: o.status),
-          if (o.createdAt != null) Text(dateTime(o.createdAt, context.lang.code), style: tabular(AppText.text(size: 14, color: AppColors.ink3))),
-        ],
-      ),
-      gap,
-      if (o.status.isCollecting) ...[CollectingBanner(hasDraftItems: visibleItems.isNotEmpty, answer: o.answer), gap],
-      if (!o.status.isFinished) ...[const TelegramNotifyBlock(card: true), gap],
-      if (o.status == OrderStatus.awaitingClient) ...[
-        SelectionReadyCard(total: o.total, onTap: () => context.push(AppRoutes.selection(o.token))),
-        gap,
+      // Статус назван один раз — под шагами (или в блоке отмены); здесь только дата.
+      if (o.createdAt != null) ...[
+        Text(dateTime(o.createdAt, context.lang.code), style: tabular(AppText.text(size: 14, color: AppColors.ink3))),
+        const SizedBox(height: 10),
       ],
       if (o.status == OrderStatus.cancelled)
-        _CancelledBox(reason: o.cancelReason)
+        CancelledBox(
+          title: context.t(o.cancelledByClient ? 'order.youCancelled' : 'order.cancelled'),
+          reason: o.cancelledByClient ? null : o.cancelReason,
+        )
       else if (o.timeline.isNotEmpty)
-        SectionCard(
-          title: context.t('order.timeline'),
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(8, 14, 8, 14),
           child: OrderTimeline(
             steps: o.timeline,
             finished: o.status == OrderStatus.delivered || o.status == OrderStatus.closed,
           ),
-        ),
+        )
+      else
+        Align(alignment: Alignment.centerLeft, child: StatusBadge(status: o.status)),
       gap,
+      if (o.status.isCollecting) ...[
+        CollectingBanner(
+          hasDraftItems: visibleItems.isNotEmpty,
+          answer: o.answer,
+          onWriteChat: o.answerLate ? () => context.push(AppRoutes.chat(orderId: o.id)) : null,
+        ),
+        gap,
+      ],
+      if ((o.courierName ?? '').trim().isNotEmpty && !o.status.isFinished) ...[
+        CourierCard(name: o.courierName!.trim(), phone: o.courierPhone),
+        gap,
+      ],
+      if (o.status == OrderStatus.awaitingClient) ...[
+        SelectionReadyCard(total: o.total, onTap: () => context.push(AppRoutes.selection(o.token))),
+        gap,
+      ],
       SectionCard(
         title: visibleItems.isEmpty
             ? context.t('order.yourList')
-            : (o.status.isCollecting ? context.t('order.itemsSoFar') : context.t('order.items')),
+            : (pending ? context.t('order.itemsSoFar') : context.t('order.items')),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -248,10 +256,10 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                 ]
               else
                 for (var i = 0; i < visibleItems.length; i++) ...[if (i > 0) const Divider(height: 1), _OrderItemRow(item: visibleItems[i])]
-            else if ((o.listText ?? '').trim().isNotEmpty && !(o.status.isCollecting && o.notFound.isNotEmpty))
-              ListTextNote(text: o.listText!.trim()),
+            else if (listText.isNotEmpty && listText != request && !(pending && o.notFound.isNotEmpty))
+              ListTextNote(text: listText),
             if (o.listPhotos.isNotEmpty) ...[const SizedBox(height: 12), PhotoStrip(urls: o.listPhotos)],
-            if ((o.listComment ?? '').trim().isNotEmpty) ...[
+            if (request.isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
                 key: const ValueKey('order-list-comment'),
@@ -260,23 +268,19 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   color: AppColors.surface2,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${context.t('order.comment')}: ',
-                        style: AppText.text(size: 14.5, weight: FontWeight.w600, color: AppColors.ink),
-                      ),
-                      TextSpan(text: o.listComment!.trim()),
-                    ],
-                  ),
-                  style: AppText.text(size: 14.5, color: AppColors.ink, height: 1.4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.t('order.request'), style: AppText.text(size: 14.5, weight: FontWeight.w600, color: AppColors.ink)),
+                    const SizedBox(height: 2),
+                    Text(request, style: AppText.text(size: 14.5, color: AppColors.ink, height: 1.4)),
+                  ],
                 ),
               ),
             ],
-            if (o.notFound.isNotEmpty && o.status.isCollecting) ...[
-              if (visibleItems.isNotEmpty || o.listPhotos.isNotEmpty) const SizedBox(height: 12),
-              _PendingLinesBlock(items: o.notFound),
+            if (o.notFound.isNotEmpty && pending) ...[
+              if (visibleItems.isNotEmpty || o.listPhotos.isNotEmpty || request.isNotEmpty) const SizedBox(height: 12),
+              _PendingLinesBlock(items: o.notFound, waiting: o.status.isCollecting),
             ] else if (o.notFound.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
@@ -287,6 +291,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
           ],
         ),
       ),
+      // Куда сообщить о готовности — под товарами; когда заказ у курьера, вопрос уже не нужен.
+      if (!o.status.isFinished && o.status != OrderStatus.withCourier) const TelegramNotifyBlock(card: true, topSpacing: 12),
       if (o.total > 0) ...[
         gap,
         SectionCard(
@@ -352,27 +358,6 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                   tabularFigures: true,
                 ),
               ],
-              if ((o.courierName ?? '').isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _IconLine(icon: LucideIcons.bike, text: context.t('order.courier', {'name': o.courierName})),
-                if ((o.courierPhone ?? '').trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 27),
-                      child: AppButton(
-                        key: const ValueKey('order-courier-phone'),
-                        label: o.courierPhone!.trim(),
-                        icon: LucideIcons.phone,
-                        variant: AppButtonVariant.soft,
-                        size: AppButtonSize.sm,
-                        onPressed: () => StoreLinks.open(context, StoreLinks.phone(o.courierPhone!.trim())),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
             ],
           ),
         ),
@@ -414,9 +399,61 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   }
 }
 
-/// Лаписный баннер «Подбираем товары» со спиннером.
+/// «Курьер едет»: имя, телефон и «Позвонить» — вместо вопроса, куда сообщить о готовности.
+class CourierCard extends StatelessWidget {
+  const CourierCard({super.key, required this.name, this.phone});
+
+  final String name;
+  final String? phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final tel = (phone ?? '').trim();
+    return AppCard(
+      key: const ValueKey('courier-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon3D(Art.bike, size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.t('order.courierTitle'), style: AppText.hint),
+                    const SizedBox(height: 2),
+                    Text(name, style: AppText.cardTitle),
+                    if (tel.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(tel, style: tabular(AppText.text(size: 15, color: AppColors.ink2))),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (tel.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            AppButton(
+              key: const ValueKey('order-courier-phone'),
+              label: context.t('order.call'),
+              icon: LucideIcons.phone,
+              size: AppButtonSize.lg,
+              expand: true,
+              onPressed: () => StoreLinks.open(context, StoreLinks.phone(tel)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Лаписный баннер ожидания: срок ответа и что происходит с заказом.
 class CollectingBanner extends StatelessWidget {
-  const CollectingBanner({super.key, this.hasDraftItems = false, this.answer});
+  const CollectingBanner({super.key, this.hasDraftItems = false, this.answer, this.onWriteChat});
 
   /// Есть уже найденные позиции: показываем честное пояснение про предварительный расчёт.
   final bool hasDraftItems;
@@ -424,48 +461,30 @@ class CollectingBanner extends StatelessWidget {
   /// «Ответим примерно за 15 минут» или когда откроемся (из `OrderView.answer`).
   final String? answer;
 
+  /// Оператор задерживается: кнопка «Написать в чат».
+  final VoidCallback? onWriteChat;
+
   @override
   Widget build(BuildContext context) {
     final answerText = (answer ?? '').trim();
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: AppColors.lapis, borderRadius: BorderRadius.circular(24)),
-      child: Row(
-        children: [
-          const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white)),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(context.t('order.collecting'), style: AppText.sectionTitle.copyWith(color: Colors.white)),
-                if (answerText.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    answerText,
-                    key: const ValueKey('order-answer-time'),
-                    style: AppText.text(size: 15.5, weight: FontWeight.w600, color: Colors.white, height: 1.35),
-                  ),
-                ],
-                const SizedBox(height: 4),
-                Text(
-                  context.t(hasDraftItems ? 'order.draftNote' : 'order.collectingText'),
-                  style: AppText.text(size: 15, color: Colors.white.withValues(alpha: 0.9), height: 1.4),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    // «Подбираем товары» уже написано под шагами — здесь сразу срок ответа.
+    return WaitingBanner(
+      title: answerText.isNotEmpty ? answerText : context.t('order.collecting'),
+      titleKey: answerText.isNotEmpty ? const ValueKey('order-answer-time') : null,
+      text: context.t(hasDraftItems ? 'order.draftNote' : 'order.collectingText'),
+      onWriteChat: onWriteChat,
     );
   }
 }
 
-/// Строки без уверенного товара во время подбора: как написал клиент, без чужого товара и цены.
+/// Строки без уверенного товара: как написал клиент, без чужого товара и цены. Товар ясен, а количество нет — называем товар.
 class _PendingLinesBlock extends StatelessWidget {
-  const _PendingLinesBlock({required this.items});
+  const _PendingLinesBlock({required this.items, required this.waiting});
 
   final List<OrderItem> items;
+
+  /// Оператор ещё подбирает (а не заказ отменён).
+  final bool waiting;
 
   @override
   Widget build(BuildContext context) {
@@ -489,9 +508,19 @@ class _PendingLinesBlock extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  Text(
-                    items[idx].sourceLine ?? items[idx].name ?? '',
-                    style: AppText.text(size: 15.5, weight: FontWeight.w600, color: AppColors.ink, height: 1.3),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (items[idx].qtyUnclear ? items[idx].name ?? items[idx].sourceLine : items[idx].sourceLine ?? items[idx].name) ?? '',
+                        style: AppText.text(size: 15.5, weight: FontWeight.w600, color: AppColors.ink, height: 1.3),
+                      ),
+                      if (items[idx].qtyUnclear && items[idx].name != null && (items[idx].sourceLine ?? '').isNotEmpty)
+                        Text(
+                          context.t('order.youWrote', {'line': items[idx].sourceLine}),
+                          style: AppText.text(size: 13.5, color: AppColors.ink2, height: 1.3),
+                        ),
+                    ],
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -500,7 +529,7 @@ class _PendingLinesBlock extends StatelessWidget {
                       borderRadius: BorderRadius.circular(AppRadii.pill),
                     ),
                     child: Text(
-                      context.t('order.operatorPicks'),
+                      context.t(items[idx].qtyUnclear ? 'order.operatorQty' : 'order.operatorPicks'),
                       style: AppText.text(size: 13, weight: FontWeight.w600, color: AppColors.amber, height: 1.2),
                     ),
                   ),
@@ -508,11 +537,13 @@ class _PendingLinesBlock extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 10),
-          Text(
-            context.t('order.pendingHint'),
-            style: AppText.text(size: 13.5, color: AppColors.ink2, height: 1.35),
-          ),
+          if (waiting) ...[
+            const SizedBox(height: 10),
+            Text(
+              context.t('order.pendingHint'),
+              style: AppText.text(size: 13.5, color: AppColors.ink2, height: 1.35),
+            ),
+          ],
         ],
       ),
     );
@@ -557,39 +588,6 @@ class SelectionReadyCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _CancelledBox extends StatelessWidget {
-  const _CancelledBox({this.reason});
-
-  final String? reason;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: AppColors.pomegranateSoft, borderRadius: BorderRadius.circular(AppRadii.card)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: BrandIcon(LucideIcons.circleX, size: 20, color: AppColors.pomegranate),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(context.t('status.CANCELLED'), style: AppText.cardTitle.copyWith(color: AppColors.pomegranate)),
-                if ((reason ?? '').isNotEmpty) Text(reason!, style: AppText.text(size: 14.5, color: AppColors.pomegranate, height: 1.4)),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

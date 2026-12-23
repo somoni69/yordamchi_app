@@ -5,19 +5,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/realtime/realtime.dart';
 import '../../data/models/chat.dart';
 import '../../data/models/customer.dart';
-import '../../data/models/order.dart';
 import '../../data/repositories/chat_repo.dart';
 import '../../data/repositories/profile_repo.dart';
+import '../orders/addition_sheet.dart';
 
 /// Находится ли пользователь прямо сейчас на экране чата (корневая вкладка или `/chat`).
 class ChatActiveNotifier extends Notifier<bool> {
   @override
-  bool build() => true;
+  bool build() => false;
 
   void setActive(bool value) => state = value;
 }
 
 final chatActiveProvider = NotifierProvider<ChatActiveNotifier, bool>(ChatActiveNotifier.new);
+
+/// Заказы, которые клиент подтвердил в этом запуске: «Заказ подтверждён» он уже видит, тост и счётчик о том же не нужны.
+final confirmedHereProvider = Provider<Set<String>>((ref) => {});
 
 /// Счётчик непрочитанных сообщений оператора для бейджа на вкладке «Чат».
 class ChatUnreadNotifier extends Notifier<int> {
@@ -53,7 +56,7 @@ List<ChatMessage> mergeChatMessages(List<ChatMessage> a, List<ChatMessage> b) {
   return [for (final e in indexed) e.value];
 }
 
-/// Состояние чата: GET /chat, start, send (текст/фото/голосовое), repeat-last; живые сообщения из сокета (`chat:message`).
+/// Состояние чата: GET /chat, start, send (текст/фото/голосовое), ответ «добавить или новый»; живые сообщения из сокета (`chat:message`).
 class ChatController extends AsyncNotifier<ChatState> {
   @override
   Future<ChatState> build() async {
@@ -114,11 +117,16 @@ class ChatController extends AsyncNotifier<ChatState> {
     return r;
   }
 
-  /// POST /chat/repeat-last — повторить последний выполненный заказ.
-  Future<OrderView> repeatLast() async {
-    final order = await ref.read(chatRepoProvider).repeatLast();
-    if (ref.mounted) ref.invalidateSelf();
-    return order;
+  /// «Добавить к заказу №…» или «Новый заказ» под сообщением с товарами.
+  Future<void> answerAddition(String messageId, AdditionChoice choice) async {
+    try {
+      final messages = await ref.read(chatRepoProvider).answerAddition(messageId, choice.api);
+      if (ref.mounted) _merge(messages);
+    } catch (_) {
+      // заказ успели подобрать — после обновления останется только «Новый заказ»
+      if (ref.mounted) ref.invalidateSelf();
+      rethrow;
+    }
   }
 }
 

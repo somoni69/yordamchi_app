@@ -12,6 +12,7 @@ import '../../shared/widgets/net_image.dart';
 import '../../shared/widgets/icon3d.dart';
 import '../../shared/widgets/toast.dart';
 import '../requests/map_links.dart';
+import 'addition_buttons.dart';
 import 'chat_selection_card.dart';
 import 'notify_buttons.dart';
 
@@ -177,6 +178,11 @@ class ChatBubble extends StatelessWidget {
             ],
           ),
         ),
+        if (mine && (m.meta?.isAddition ?? false))
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: (screenW * 0.9).clamp(240.0, 420.0)),
+            child: AdditionButtons(message: m, onOpenOrder: onOpenOrder),
+          ),
       ],
     );
   }

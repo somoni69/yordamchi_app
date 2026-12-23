@@ -244,7 +244,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Дархост қабул шуд'), findsWidgets);
+    expect(find.textContaining('Дархостро гирифтем'), findsWidgets);
     await tester.ensureVisible(find.byKey(const ValueKey('req-cancel-btn')));
     await tester.tap(find.byKey(const ValueKey('req-cancel-btn')));
     await tester.pumpAndSettle();

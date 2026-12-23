@@ -182,16 +182,16 @@ class ButtonStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final w = c.maxWidth.isFinite ? (c.maxWidth < kActionButtonWidth ? c.maxWidth : kActionButtonWidth) : kActionButtonWidth;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < children.length; i++) ...[if (i > 0) SizedBox(height: gap), SizedBox(width: w, child: children[i])],
-          ],
-        );
-      },
+    // Без LayoutBuilder: столбик стоит и внутри SliverFillRemaining, которому нужна собственная высота содержимого.
+    return SizedBox(
+      width: kActionButtonWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[if (i > 0) SizedBox(height: gap), children[i]],
+        ],
+      ),
     );
   }
 }

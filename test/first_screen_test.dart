@@ -61,6 +61,8 @@ class _TrackingListsRepo extends ListsRepo {
     String? landmark,
     double? lat,
     double? lng,
+    String? addToOrderId,
+    String? repeatOfId,
   }) async {
     sendListCalls++;
     return orderView!;
@@ -212,7 +214,8 @@ void main() {
     expect(find.text('Дар 15 дақиқа ҷавоб медиҳем'), findsOneWidget);
     expect(find.text('Шумо навиштед: нон 2'), findsOneWidget);
     expect(find.byKey(const ValueKey('order-list-comment')), findsOneWidget);
-    expect(find.textContaining('Шарҳи шумо: Нони тоза биёред'), findsOneWidget);
+    expect(find.text('Хоҳиши шумо'), findsOneWidget);
+    expect(find.text('Нони тоза биёред'), findsOneWidget);
     expect(find.byKey(const ValueKey('order-pending-lines')), findsOneWidget);
     expect(find.text('чой сабз'), findsOneWidget);
     expect(find.text('Оператор меёбад'), findsOneWidget);

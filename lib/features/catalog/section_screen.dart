@@ -78,14 +78,8 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
     super.dispose();
   }
 
-  ProductQuery _queryFor(SectionDetail section) => ProductQuery(
-    section: section.slug,
-    category: _category,
-    q: _q.isEmpty ? null : _q,
-    sort: _filters.sort,
-    promo: _filters.promo ? true : null,
-    inStock: _filters.inStock ? true : null,
-  );
+  ProductQuery _queryFor(SectionDetail section) =>
+      _filters.toQuery(section: section.slug, category: _category, q: _q.isEmpty ? null : _q);
 
   void _submitSearch([String? text]) {
     final next = (text ?? _search.text).trim();
@@ -312,9 +306,10 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
             ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 14),
+              padding: const EdgeInsets.only(top: 12, bottom: 12),
               child: FilterBar(
                 filters: _filters,
+                query: query,
                 searching: _q.isNotEmpty,
                 onChanged: (f) {
                   setState(() => _filters = f);

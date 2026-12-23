@@ -20,7 +20,7 @@ import '../../shared/widgets/widgets.dart';
 import '../orders/order_widgets.dart';
 import '../orders/orders_providers.dart';
 import '../selection/selection_item_card.dart';
-import '../selection/selection_screen.dart' show defaultSelectionAddressId, mergeSelection, validateCheckout;
+import '../selection/selection_screen.dart' show defaultSelectionAddressId, mergeSelection, usableOrderAddress, validateCheckout;
 import 'chat_controller.dart';
 import 'chat_widgets.dart';
 
@@ -44,6 +44,9 @@ class InlineSelectionCard extends ConsumerStatefulWidget {
   @override
   ConsumerState<InlineSelectionCard> createState() => _InlineSelectionCardState();
 }
+
+/// id строки «адрес из заказа», которого нет среди сохранённых.
+const String _orderAddressId = '__order__';
 
 class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
   OrderView? _s;
@@ -92,10 +95,20 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
       s == null ? '' : s.items.map((i) => '${i.id}:${i.price}:${i.status.api}').join('|');
 
   List<Address> _savedAddresses(OrderView s, CustomerProfile? profile) {
-    if (s.isOwner && s.savedAddresses.isNotEmpty) return s.savedAddresses;
-    if (profile != null && profile.addresses.isNotEmpty) return profile.addresses;
-    return const [];
+    final own = s.isOwner ? usableAddresses(s.savedAddresses) : const <Address>[];
+    final saved = own.isNotEmpty ? own : usableAddresses(profile?.addresses);
+    // Адрес заказа не из сохранённых — он первый в списке и выбран.
+    final order = usableOrderAddress(s);
+    if (saved.isEmpty || order == null || saved.any((a) => a.text.trim() == order)) return saved;
+    return [Address(id: _orderAddressId, text: order, landmark: s.landmark, lat: s.lat, lng: s.lng, isDefault: false), ...saved];
   }
+
+  /// По введённому адресу или адресу заказа курьер приедет (улица, ориентир или точка заказа).
+  bool _typedAddressUsable(OrderView s) => isUsablePlace(
+    text: _address,
+    landmark: _landmark,
+    hasPoint: s.lat != null && s.lng != null && _address.trim() == (s.address ?? '').trim(),
+  );
 
   String? _resolvedAddressId(OrderView s, CustomerProfile? profile) {
     if (_useManualAddress) return null;
@@ -104,7 +117,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
     if (_selectedAddressId != null && list.any((a) => a.id == _selectedAddressId)) {
       return _selectedAddressId;
     }
-    return defaultSelectionAddressId(list, s.address);
+    return defaultSelectionAddressId(list, usableOrderAddress(s));
   }
 
   void _seedDefaults(OrderView? s) {
@@ -116,7 +129,8 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
       final candidate = s?.address ?? fromSel ?? profile?.defaultAddress?.text ?? profile?.addresses.firstOrNull?.text ?? prefs.address;
       if (candidate != null && candidate.trim().isNotEmpty) _address = candidate.trim();
     }
-    if (_landmark.trim().isEmpty) {
+    // Ориентир — от того же адреса: к адресу заказа чужой не подставляем.
+    if (_landmark.trim().isEmpty && ((s?.address ?? '').trim().isEmpty || (s?.landmark ?? '').trim().isNotEmpty)) {
       final fromSel = s?.savedAddresses.where((a) => a.isDefault).firstOrNull?.landmark ?? s?.savedAddresses.firstOrNull?.landmark;
       final candidate = (s?.landmark ?? '').trim().isNotEmpty
           ? s!.landmark!.trim()
@@ -239,9 +253,8 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
     _seedDefaults(s);
     final profile = ref.read(sessionProvider);
     final addrId = _resolvedAddressId(s, profile);
-    final hasOrderAddress = (s.address ?? '').trim().length >= 3;
     final hasPhone = phoneValid(_phone) || (s.phone ?? '').isNotEmpty || (s.knownPhone ?? '').isNotEmpty || (profile?.hasOrderPhone ?? false);
-    final hasAnyAddress = addrId != null || (_useManualAddress ? _address.trim().length >= 5 : (hasOrderAddress || _address.trim().length >= 5));
+    final hasAnyAddress = addrId != null || (_address.trim().length >= 3 && _typedAddressUsable(s));
 
     if (!hasAnyAddress || !hasPhone) {
       await _openAddressSheet(confirmAfter: true);
@@ -256,21 +269,26 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
     FocusScope.of(context).unfocus();
     final profile = ref.read(sessionProvider);
     final addrId = _resolvedAddressId(s, profile);
+    // Адрес заказа клиент не менял — оставляем его вместе с точкой на карте.
+    final keepOrder = addrId == _orderAddressId || (addrId == null && !_useManualAddress && usableOrderAddress(s) != null);
 
     setState(() {
       _confirming = true;
       _changes = null;
     });
     _seq++;
+    final confirmedHere = ref.read(confirmedHereProvider)..add(s.id);
+    var ok = false;
     try {
       // ТЗ v2, часть 2: без SMS-кода. Если выбран сохранённый адрес — передаём `addressId`.
       final d = await _repo.confirmSelection(
         _token,
-        addressId: addrId,
-        address: addrId == null && _address.trim().length >= 5 ? _address.trim() : null,
-        landmark: addrId == null && _landmark.trim().isNotEmpty ? _landmark.trim() : null,
+        addressId: keepOrder ? null : addrId,
+        address: !keepOrder && addrId == null && _address.trim().length >= 3 ? _address.trim() : null,
+        landmark: !keepOrder && addrId == null && _landmark.trim().isNotEmpty ? _landmark.trim() : null,
         phone: phoneValid(_phone) ? _phone : null,
       );
+      ok = true;
       if (!mounted) return;
       final pickedSaved = addrId == null ? null : _savedAddresses(s, profile).where((a) => a.id == addrId).firstOrNull;
       await ref.read(deliveryPrefsProvider.notifier).save(
@@ -279,8 +297,8 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
         phone: phoneValid(_phone) ? _phone : null,
       );
       if (!mounted) return;
-      showToast(context, context.t('checkout.done'), tone: ToastTone.success);
-      ref.invalidate(lastOrderProvider);
+      // «Заказ подтверждён» тут же приходит сообщением в этот чат — тост повторял бы его.
+      ref.invalidate(myOrdersProvider);
       ref.invalidate(chatControllerProvider);
       OrderView? fresh;
       try {
@@ -297,6 +315,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
     } catch (e) {
       if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
     } finally {
+      if (!ok) confirmedHere.remove(s.id);
       if (mounted) setState(() => _confirming = false);
     }
   }
@@ -306,6 +325,9 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
     ref.listen<AsyncValue<OrderChangedEvent>>(orderChangedStreamProvider, (_, next) {
       final e = next.value;
       if (e != null && e.id == _s?.id && !_confirming && _busy.isEmpty) _load(silent: true);
+    });
+    ref.listen<int>(reconnectProvider, (_, _) {
+      if (!_confirming && _busy.isEmpty) _load(silent: true);
     });
     ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
 
@@ -418,6 +440,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
         _InlineAddressBlock(
           address: displayAddress,
           landmark: displayLandmark,
+          needsFix: activeAddrId == null && _address.trim().isNotEmpty && !_typedAddressUsable(s),
           savedAddresses: savedAddresses,
           selectedId: activeAddrId,
           onSelectSaved: (a) => setState(() {
@@ -451,7 +474,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> {
               expand: true,
               onPressed: _confirming ? null : widget.onEditInChat,
             );
-            if (box.maxWidth < 250 * scale) {
+            if (box.maxWidth < 330 * scale) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [approveBtn, const SizedBox(height: 8), editBtn],
@@ -511,7 +534,8 @@ class _FallbackView extends StatelessWidget {
   }
 }
 
-/// Подборка уже не ждёт одобрения: одобрена, возвращена оператору на подбор или отменена.
+/// Подборка уже не ждёт одобрения: одобрена, возвращена оператору на подбор или отменена. Одна тихая строка со ссылкой:
+/// что происходит с заказом, говорят сообщения ниже, второй раз это не пишем.
 class _CompletedSelectionView extends StatelessWidget {
   const _CompletedSelectionView({
     required this.selection,
@@ -528,72 +552,35 @@ class _CompletedSelectionView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = selection;
-    final lang = context.lang.code;
-    final cancelled = s.status == OrderStatus.cancelled;
-    final picking = s.status.isCollecting;
-    final packing = s.status == OrderStatus.confirmed || s.status == OrderStatus.assembling;
-    final titleKey = cancelled
-        ? 'app.account.chat.selCancelled'
-        : (picking ? 'app.account.chat.selPicking' : 'app.account.chat.selApproved');
-    final icon = cancelled ? LucideIcons.circleX : (picking ? LucideIcons.clock : LucideIcons.circleCheck);
-    final iconColor = cancelled ? AppColors.pomegranate : (picking ? AppColors.amber : AppColors.leaf);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: BrandIcon(icon, size: 18, color: iconColor),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                context.t(titleKey, {'n': s.number}),
-                style: AppText.cardTitle.copyWith(fontSize: 15.5),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            StatusBadge(status: s.status, listView: true),
-            if (!cancelled && s.total > 0)
-              Text(
-                money(s.total, lang),
-                style: tabular(AppText.text(size: 13.5, weight: FontWeight.w600, color: AppColors.ink2)),
-              ),
-          ],
-        ),
-        if (packing) ...[
-          const SizedBox(height: 4),
-          Text(context.t('app.account.chat.selApprovedText'), style: AppText.text(size: 13, color: AppColors.ink3, height: 1.35)),
-        ],
-        const SizedBox(height: 10),
-        if (s.isOwner && onOpenOrder != null)
-          AppButton(
-            label: context.t('app.account.chat.openOrder'),
-            variant: AppButtonVariant.soft,
-            size: AppButtonSize.sm,
-            trailingIcon: LucideIcons.arrowRight,
-            onPressed: () => onOpenOrder!(s.id),
-          )
-        else if (onOpenFull != null && token.isNotEmpty)
-          AppButton(
-            label: context.t('app.account.chat.orderDetails'),
-            variant: AppButtonVariant.soft,
-            size: AppButtonSize.sm,
-            trailingIcon: LucideIcons.arrowRight,
-            onPressed: () => onOpenFull!(token),
+    final title = switch (s.status) {
+      OrderStatus.cancelled => context.t('app.account.chat.selCancelled', {'n': s.number}),
+      _ when s.status.isCollecting => context.t('app.account.chat.selPicking', {'n': s.number}),
+      _ => [
+        context.t('app.account.chat.selApproved', {'n': s.number}),
+        if (s.total > 0) money(s.total, context.lang.code),
+      ].join(' · '),
+    };
+    final onTap = s.isOwner && onOpenOrder != null
+        ? () => onOpenOrder!(s.id)
+        : (onOpenFull != null && token.isNotEmpty ? () => onOpenFull!(token) : null);
+    return Semantics(
+      button: onTap != null,
+      child: InkWell(
+        key: const ValueKey('chat-sel-closed'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.button),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              const BrandIcon(LucideIcons.shoppingBasket, size: 18, color: AppColors.ink3),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, style: tabular(AppText.text(size: 15, color: AppColors.ink2, height: 1.35)))),
+              if (onTap != null) const Icon(LucideIcons.chevronRight, size: 20, color: AppColors.ink3),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
@@ -750,6 +737,7 @@ class _InlineAddressBlock extends StatelessWidget {
   const _InlineAddressBlock({
     required this.address,
     required this.landmark,
+    this.needsFix = false,
     required this.savedAddresses,
     required this.selectedId,
     required this.onSelectSaved,
@@ -758,6 +746,9 @@ class _InlineAddressBlock extends StatelessWidget {
 
   final String address;
   final String landmark;
+
+  /// В адресе только город: просим дописать до одобрения.
+  final bool needsFix;
   final List<Address> savedAddresses;
   final String? selectedId;
   final ValueChanged<Address> onSelectSaved;
@@ -766,6 +757,7 @@ class _InlineAddressBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasAddress = address.trim().length >= 3;
+    final pickOne = savedAddresses.length >= 2 && selectedId != null;
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
       decoration: BoxDecoration(color: AppColors.paper, borderRadius: BorderRadius.circular(AppRadii.button)),
@@ -785,15 +777,24 @@ class _InlineAddressBlock extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(context.t('app.account.chat.deliveryTo'), style: AppText.text(size: 12, weight: FontWeight.w600, color: AppColors.ink3)),
-                    const SizedBox(height: 2),
-                    Text(
-                      hasAddress
-                          ? (landmark.trim().isNotEmpty ? '${address.trim()} · ${landmark.trim()}' : address.trim())
-                          : context.t('checkout.addressHint'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.text(size: 13.5, color: hasAddress ? AppColors.ink : AppColors.ink3, height: 1.35),
-                    ),
+                    // Адресов несколько — каждый виден один раз, в списке ниже.
+                    if (!pickOne) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        hasAddress
+                            ? (landmark.trim().isNotEmpty ? '${address.trim()} · ${landmark.trim()}' : address.trim())
+                            : context.t('checkout.addressHint'),
+                        style: AppText.text(size: 13.5, color: hasAddress ? AppColors.ink : AppColors.ink3, height: 1.35),
+                      ),
+                    ],
+                    if (needsFix) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        context.t('address.fixVague'),
+                        key: const ValueKey('address-note'),
+                        style: AppText.text(size: 13, weight: FontWeight.w500, color: AppColors.amber, height: 1.35),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -808,52 +809,9 @@ class _InlineAddressBlock extends StatelessWidget {
           ),
           if (savedAddresses.length >= 2) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final a in savedAddresses)
-                  _MiniAddressChip(
-                    text: a.chipLabel,
-                    selected: selectedId == a.id,
-                    onTap: () => onSelectSaved(a),
-                  ),
-              ],
-            ),
+            AddressOptions(options: savedAddresses, selectedId: selectedId, onSelect: onSelectSaved),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _MiniAddressChip extends StatelessWidget {
-  const _MiniAddressChip({required this.text, required this.selected, required this.onTap});
-
-  final String text;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.lapis : AppColors.surface,
-      shape: StadiumBorder(side: BorderSide(color: selected ? AppColors.lapis : AppColors.line)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32, maxWidth: 220),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.text(size: 12.5, weight: FontWeight.w500, color: selected ? Colors.white : AppColors.ink2),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -939,6 +897,8 @@ class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
       phone2: '',
       errAddress: context.t('checkout.errAddress'),
       errPhone: context.t('checkout.errPhone'),
+      errVagueAddress: context.t('address.errVague'),
+      landmark: _landmark.text,
     );
     if (e.isNotEmpty) {
       setState(() => _errors = e);
@@ -969,6 +929,7 @@ class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
         AppTextField(
           controller: _landmark,
           label: context.t('checkout.landmark'),
+          labelNote: context.t('request.optional'),
           placeholder: context.t('checkout.landmarkPlaceholder'),
           maxLength: 200,
           textInputAction: TextInputAction.next,

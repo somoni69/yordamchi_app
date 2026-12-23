@@ -12,6 +12,7 @@ import 'package:yordamchi/features/cart/cart_screen.dart';
 import 'package:yordamchi/data/repositories/catalog_repo.dart';
 import 'package:yordamchi/features/catalog/catalog_screen.dart';
 import 'package:yordamchi/features/catalog/catalog_widgets.dart';
+import 'package:yordamchi/features/catalog/product_pager.dart';
 import 'package:yordamchi/features/catalog/product_screen.dart';
 import 'package:yordamchi/features/catalog/promo_screen.dart';
 import 'package:yordamchi/features/catalog/section_screen.dart';
@@ -27,6 +28,13 @@ Product product(String id, {bool weighted = false, int? discount, bool inStock =
       'isWeighted': weighted,
       'inStock': inStock,
     });
+
+class _FixedPager extends ProductPager {
+  _FixedPager(super.query);
+
+  @override
+  Future<PagedProducts> build() async => const PagedProducts(items: [], page: 1, pages: 1, total: 7);
+}
 
 void main() {
   late Dictionaries dicts;
@@ -100,7 +108,7 @@ void main() {
     expect(find.text('Фармоиш додан'), findsOneWidget);
   });
 
-  testWidgets('root categories: compact 2-column grid, collapses to 6, no overflow in tg', (tester) async {
+  testWidgets('root categories: one row, expands to the 2-column grid, no overflow in tg', (tester) async {
     final cats = [
       for (var i = 0; i < 8; i++)
         Category.fromJson({'id': 'c$i', 'slug': 's$i', 'name': 'Мева ва сабзавоти тару тоза $i', 'productCount': i + 1, 'isActive': true}),
@@ -113,25 +121,54 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('Мева ва сабзавоти'), findsNWidgets(6));
+    expect(find.byKey(const ValueKey('categories-strip')), findsOneWidget);
+    expect(tester.getSize(find.byType(RootCategories)).height, lessThan(140));
 
     final tg = dicts.translator(AppLang.tg);
     await tester.tap(find.text(tg.t('app.shop.showAllCategories', {'count': 8})));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Мева ва сабзавоти'), findsNWidgets(8));
+    expect(find.byKey(const ValueKey('categories-strip')), findsNothing);
     expect(find.text(tg.t('app.shop.showLessCategories')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('filter bar wraps instead of scrolling at 360px in tg', (tester) async {
+  testWidgets('filters: one row, sheet applies sort, stock and price at 360px in tg', (tester) async {
+    var filters = const CatalogFilters();
     await pump(
       tester,
-      () => FilterBar(filters: const CatalogFilters(promo: true), onChanged: (_) {}),
+      () => StatefulBuilder(
+        builder: (_, set) => FilterBar(
+          filters: filters,
+          query: filters.toQuery(),
+          onChanged: (f) => set(() => filters = f),
+        ),
+      ),
       lang: 'tg',
+      extra: [productPagerProvider.overrideWith2((q) => _FixedPager(q))],
     );
+    await tester.pump(const Duration(milliseconds: 100));
+    final tg = dicts.translator(AppLang.tg);
+    expect(find.text(tg.t('catalog.found', {'count': 7})), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('catalog-filters')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('filters-reset')), findsNothing);
+    await tester.tap(find.text(tg.t('catalog.sortPriceAsc')));
+    await tester.tap(find.text(tg.t('catalog.onlyInStock')));
+    await tester.enterText(find.byKey(const ValueKey('catalog.priceTo')), '12,5');
+    await tester.tap(find.byKey(const ValueKey('filters-apply')));
+    await tester.pumpAndSettle();
+    expect((filters.sort, filters.inStock, filters.promo, filters.minPrice, filters.maxPrice), ('price_asc', true, false, null, 12.5));
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('catalog-filters')));
+    await tester.pumpAndSettle();
+    expect(find.text('12,5'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('filters-reset')));
+    await tester.pumpAndSettle();
+    expect(filters.activeCount, 0);
     expect(tester.takeException(), isNull);
-    expect(find.byType(Wrap), findsOneWidget);
-    expect(find.byType(ListView), findsNothing);
   });
 
   testWidgets('promo screen renders product and category promos in tg at 360px', (tester) async {

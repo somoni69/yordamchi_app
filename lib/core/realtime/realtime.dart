@@ -124,6 +124,16 @@ final realtimeProvider = Provider<RealtimeService>((ref) {
   return service;
 });
 
+/// Счётчик восстановлений связи: что изменилось, пока сокета не было, событием уже не придёт — экраны обновляются по нему.
+class ReconnectNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final reconnectProvider = NotifierProvider<ReconnectNotifier, int>(ReconnectNotifier.new);
+
 /// Поток `order:changed`.
 final orderChangedStreamProvider = StreamProvider<OrderChangedEvent>((ref) => ref.watch(realtimeProvider).orderChanged);
 

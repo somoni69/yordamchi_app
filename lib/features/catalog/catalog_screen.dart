@@ -16,6 +16,16 @@ import '../../shared/widgets/widgets.dart';
 import 'catalog_widgets.dart';
 import 'product_pager.dart';
 
+/// Клиент ушёл с вкладки «Каталог» (сигнал из `AppShell`): набранный поиск сбрасывается.
+class CatalogLeftNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final catalogLeftProvider = NotifierProvider<CatalogLeftNotifier, int>(CatalogLeftNotifier.new);
+
 /// Вкладка «Каталог»: поиск с подсказками, разделы, фильтры/сортировка, бесконечная лента товаров.
 class CatalogScreen extends ConsumerStatefulWidget {
   const CatalogScreen({super.key, this.initialQuery, this.initialPromo = false, this.initialSort});
@@ -116,6 +126,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(catalogLeftProvider, (_, _) {
+      // Результаты по ссылке (`/catalog?q=…`) — это адрес страницы, а не набранное слово: их не трогаем.
+      if ((widget.initialQuery ?? '').trim().isEmpty && (_controller.text.isNotEmpty || _q.isNotEmpty)) _clear();
+    });
     final showSuggest = _focus.hasFocus && _suggestQ.length >= 2 && _controller.text.trim().length >= 2;
 
     return Scaffold(
@@ -138,7 +152,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                       if (_q.isNotEmpty || _filters.promo)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                             child: Text(
                               _q.isNotEmpty ? context.t('catalog.searchTitle', {'q': _q}) : context.t('catalog.promoTitle'),
                               style: AppText.pageTitle,
@@ -149,12 +163,29 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                         )
                       else
                         const SliverToBoxAdapter(child: SizedBox(height: 12)),
-                      if (_q.isEmpty && !_filters.promo) const SliverToBoxAdapter(child: RootCategories()),
+                      if (_q.isEmpty && !_filters.promo) ...[
+                        const SliverToBoxAdapter(child: RootCategories()),
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(AppSpacing.page, 0, AppSpacing.page, 12),
+                            child: AppButton(
+                              key: const ValueKey('catalog-easier-list'),
+                              label: context.t('home.easierList'),
+                              icon: LucideIcons.notebookPen,
+                              variant: AppButtonVariant.soft,
+                              size: AppButtonSize.lg,
+                              expand: true,
+                              onPressed: () => context.go(AppRoutes.home),
+                            ),
+                          ),
+                        ),
+                      ],
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 4, bottom: 14),
+                          padding: const EdgeInsets.only(bottom: 12),
                           child: FilterBar(
                             filters: _filters,
+                            query: _query,
                             searching: _q.isNotEmpty,
                             onChanged: (f) {
                               setState(() => _filters = f);
@@ -321,7 +352,9 @@ class _SuggestPanel extends ConsumerWidget {
                 ),
               ),
               title: p.name,
-              subtitle: p.inStock ? '${money(p.price, lang)} / ${unitLabel(p.unit, lang)}' : context.t('product.outOfStock'),
+              subtitle: p.inStock ? null : context.t('product.outOfStock'),
+              price: money(p.price, lang),
+              priceNote: context.t('product.perUnit', {'unit': unitLabel(p.unit, lang)}),
               dim: !p.inStock,
               onTap: () => onPick(p),
             ),
@@ -336,6 +369,8 @@ class _SuggestRow extends StatelessWidget {
     required this.leading,
     required this.title,
     this.subtitle,
+    this.price,
+    this.priceNote,
     this.titleColor = AppColors.ink,
     this.dim = false,
     required this.onTap,
@@ -344,6 +379,10 @@ class _SuggestRow extends StatelessWidget {
   final Widget leading;
   final String title;
   final String? subtitle;
+
+  /// Цена справа и подпись под ней («за 1 шт»).
+  final String? price;
+  final String? priceNote;
   final Color titleColor;
   final bool dim;
   final VoidCallback onTap;
@@ -366,9 +405,8 @@ class _SuggestRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
+                      // название целиком: по обрезанному не понять, какое это молоко
                       title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: AppText.text(size: 15, weight: FontWeight.w500, color: titleColor, height: 1.3),
                     ),
                     if (subtitle != null)
@@ -381,6 +419,17 @@ class _SuggestRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (price != null) ...[
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(price!, style: tabular(AppText.text(size: 15, weight: FontWeight.w700, height: 1.3))),
+                    if (priceNote != null) Text(priceNote!, style: AppText.text(size: 13, color: AppColors.ink3)),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -389,8 +438,8 @@ class _SuggestRow extends StatelessWidget {
   }
 }
 
-/// Корневые разделы — компактная сетка в 2 колонки, всё видно без горизонтальной прокрутки.
-/// Если разделов больше [_collapsedCount], лишние прячутся за кнопкой «Показать все».
+/// Корневые разделы одной строкой: товары видны без прокрутки. Кнопка рядом с заголовком раскрывает все разделы сеткой
+/// в 2 колонки, поэтому листать вбок «на догадку» не нужно.
 class RootCategories extends ConsumerStatefulWidget {
   const RootCategories({super.key});
 
@@ -398,7 +447,11 @@ class RootCategories extends ConsumerStatefulWidget {
   ConsumerState<RootCategories> createState() => _RootCategoriesState();
 }
 
-const int _collapsedCount = 6;
+/// Столько разделов помещается на экране без строки: сетка сразу раскрыта.
+const int _gridCount = 2;
+
+/// Ширина плитки в строке: на 360 px видно две и край третьей.
+const double _stripTileWidth = 150;
 
 class _RootCategoriesState extends ConsumerState<RootCategories> {
   bool _expanded = false;
@@ -430,7 +483,7 @@ class _RootCategoriesState extends ConsumerState<RootCategories> {
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         child: _TwoColumns(
           children: List.generate(
-            4,
+            2,
             (_) => Container(
               height: 56,
               decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(AppRadii.card)),
@@ -441,35 +494,57 @@ class _RootCategoriesState extends ConsumerState<RootCategories> {
     }
     if (cats.isEmpty) return const SizedBox.shrink();
 
-    final collapsible = cats.length > _collapsedCount;
-    final visible = collapsible && !_expanded ? cats.take(_collapsedCount).toList() : cats;
+    final collapsible = cats.length > _gridCount;
+    final tiles = [for (final c in cats) _CategoryTile(category: c)];
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text(context.t('catalog.allCategories'), style: AppText.sectionTitle),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(context.t('catalog.allCategories'), style: AppText.sectionTitle)),
+              if (collapsible)
+                Flexible(
+                  child: AppButton(
+                    key: const ValueKey('categories-toggle'),
+                    label: _expanded
+                        ? context.t('app.shop.showLessCategories')
+                        : context.t('app.shop.showAllCategories', {'count': cats.length}),
+                    trailingIcon: _expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.sm,
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                  ),
+                ),
+            ],
           ),
-          _TwoColumns(children: [for (final c in visible) _CategoryTile(category: c)]),
-          if (collapsible)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: AppButton(
-                label: _expanded
-                    ? context.t('app.shop.showLessCategories')
-                    : context.t('app.shop.showAllCategories', {'count': cats.length}),
-                trailingIcon: _expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                variant: AppButtonVariant.ghost,
-                size: AppButtonSize.sm,
-                expand: true,
-                onPressed: () => setState(() => _expanded = !_expanded),
+        ),
+        if (!collapsible || _expanded)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _TwoColumns(children: tiles),
+          )
+        else
+          SingleChildScrollView(
+            key: const ValueKey('categories-strip'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, tile) in tiles.indexed) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    SizedBox(width: _stripTileWidth, child: tile),
+                  ],
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

@@ -33,21 +33,21 @@ enum RequestStatus {
   };
 }
 
-/// Порядок шкалы этапов заявки на услугу (отменённая показывается отдельной плашкой).
-const List<RequestStatus> requestTimelineSteps = [
-  RequestStatus.newRequest,
-  RequestStatus.clarifying,
-  RequestStatus.assigned,
-  RequestStatus.inProgress,
-  RequestStatus.done,
+/// Четыре понятных клиенту шага заявки на услугу (ключ `request.steps.*`): «Мастер назначен» и «В работе» для него одно и то же.
+/// Отменённая показывается отдельной плашкой.
+const List<(String, List<RequestStatus>)> requestSteps = [
+  ('got', [RequestStatus.newRequest]),
+  ('clarify', [RequestStatus.clarifying]),
+  ('master', [RequestStatus.assigned, RequestStatus.inProgress]),
+  ('ready', [RequestStatus.done]),
 ];
 
-/// Шкала «Помощи с адресом»: оператор отвечает адресом, затем закрывает заявку.
-const List<RequestStatus> addressTimelineSteps = [
-  RequestStatus.newRequest,
-  RequestStatus.inProgress,
-  RequestStatus.answered,
-  RequestStatus.done,
+/// Шаги «Помощи с адресом»: оператор ищет, отвечает адресом, затем закрывает заявку.
+const List<(String, List<RequestStatus>)> addressSteps = [
+  ('got', [RequestStatus.newRequest]),
+  ('clarify', [RequestStatus.inProgress]),
+  ('address', [RequestStatus.answered]),
+  ('ready', [RequestStatus.done]),
 ];
 
 /// Вид заявки «Помощь с адресом».
@@ -197,6 +197,9 @@ class ServiceRequest {
     required this.form,
     required this.status,
     required this.statusLabel,
+    this.answerText,
+    this.answerLate = false,
+    this.cancelledByClient = false,
     required this.section,
     this.category,
     required this.description,
@@ -230,6 +233,15 @@ class ServiceRequest {
   final String form;
   final RequestStatus status;
   final String statusLabel;
+
+  /// Пока оператор не ответил: «Ответим примерно за 15 минут» или когда откроемся (у старого API нет).
+  final String? answerText;
+
+  /// Ждёт вдвое дольше обещанного: предлагаем написать в чат.
+  final bool answerLate;
+
+  /// Отменил сам клиент, а не магазин.
+  final bool cancelledByClient;
   final RequestSectionInfo section;
   final RequestCategoryInfo? category;
   final String description;
@@ -267,6 +279,9 @@ class ServiceRequest {
     form: asString(j['form'], 'SERVICE'),
     status: RequestStatus.fromApi(j['status']),
     statusLabel: asString(j['statusLabel']),
+    answerText: asStringOrNull(j['answerText']),
+    answerLate: asBool(j['answerLate']),
+    cancelledByClient: asBool(j['cancelledByClient']),
     section: RequestSectionInfo.fromJson(asMap(j['section'])),
     category: asMapOrNull(j['category']) == null ? null : RequestCategoryInfo.fromJson(asMap(j['category'])),
     description: asString(j['description']),

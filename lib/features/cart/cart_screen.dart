@@ -84,16 +84,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       final ph = p?.effectivePhone ?? prefs.phone;
       if (ph != null && ph.isNotEmpty) _phone.text = phoneMask(ph);
     }
-    final saved = p?.addresses ?? const <Address>[];
+    final saved = usableAddresses(p?.addresses);
     if (!_addressTouched) {
-      final def = p?.defaultAddress;
+      final def = preferredAddress(saved);
       if (def != null) {
         _selectedAddressId = def.id;
-      } else if (_addressDraft.text.trim().isEmpty && (prefs.address ?? '').isNotEmpty) {
-        _addressDraft = _addressDraft.copyWith(text: prefs.address!, landmark: prefs.landmark ?? '');
+      } else if (_addressDraft.text.trim().isEmpty) {
+        _addressDraft = draftForUnsaved(p?.addresses, prefsAddress: prefs.address, prefsLandmark: prefs.landmark);
       }
     } else if (_selectedAddressId != null && !saved.any((a) => a.id == _selectedAddressId)) {
-      _selectedAddressId = p?.defaultAddress?.id;
+      _selectedAddressId = preferredAddress(saved)?.id;
     }
   }
 
@@ -113,7 +113,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 
   String? _resolvedAddressId(CustomerProfile? profile) {
-    final saved = profile?.addresses ?? const <Address>[];
+    final saved = usableAddresses(profile?.addresses);
     if (_selectedAddressId != null && saved.any((a) => a.id == _selectedAddressId)) return _selectedAddressId;
     return null;
   }
@@ -181,9 +181,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         landmark: chosenAddr?.landmark ?? newLandmark,
       );
       if (!mounted) return;
+      hideToast(context); // «Вернуть» после оформления добавило бы товар в пустую корзину
       cart.clear(sync: false); // сервер очищает корзину сам
       _comment.clear();
-      ref.invalidate(lastOrderProvider);
+      ref.invalidate(myOrdersProvider);
       unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
       setState(() => _busy = false);
       context.go(AppRoutes.order(order.id));
@@ -196,7 +197,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   Future<void> _confirmClear() async {
     final ok = await showConfirmDialog(context, title: context.t('app.shop.clearTitle'), confirmLabel: context.t('app.shop.clearConfirm'));
-    if (ok) ref.read(cartProvider.notifier).clear();
+    if (!ok || !mounted) return;
+    hideToast(context);
+    ref.read(cartProvider.notifier).clear();
   }
 
   @override
@@ -293,7 +296,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         lang: lang,
                         deliveryFee: hasRegular ? deliveryFee : null,
                         hasTruck: hasTruck,
-                        addresses: profile?.addresses ?? const [],
+                        addresses: usableAddresses(profile?.addresses),
                         selectedAddressId: _resolvedAddressId(profile),
                         addressDraft: _addressDraft,
                         name: _name,
@@ -438,6 +441,7 @@ class _SummaryAndCheckout extends StatelessWidget {
           AppTextField(
             controller: comment,
             label: context.t('cart.comment'),
+            labelNote: context.t('request.optional'),
             placeholder: hasTruck ? context.t('cart.commentPlaceholder') : null,
             multiline: true,
             minLines: 2,
@@ -472,6 +476,9 @@ class _SummaryAndCheckout extends StatelessWidget {
   }
 }
 
+/// Сколько после удаления можно «Вернуть».
+const Duration kCartUndoDuration = Duration(seconds: 5);
+
 /// Позиция корзины: фото, название, цена/ед., старая цена, степпер (0,5 для весовых и м²/м³/т/м), сумма, удаление.
 class CartLineTile extends ConsumerWidget {
   const CartLineTile({super.key, required this.line, this.enabled = true});
@@ -485,7 +492,22 @@ class CartLineTile extends ConsumerWidget {
     final lang = context.lang.code;
     final unit = unitLabel(p.unit, lang);
     final cart = ref.read(cartProvider.notifier);
+    // Кнопка удаления всегда одна: корзинка справа, а на минимуме — вместо «минуса».
+    final atMin = line.quantity - p.step < p.minQty - 1e-9;
     void open() => context.push(AppRoutes.product(p.slug));
+    void remove() {
+      final index = ref.read(cartProvider).indexWhere((l) => l.product.id == p.id);
+      if (index < 0) return;
+      final removed = ref.read(cartProvider)[index];
+      cart.remove(p.id);
+      showToast(
+        context,
+        context.t('cart.removed', {'name': p.name}),
+        actionLabel: context.t('cart.undo'),
+        onAction: () => cart.restore(removed, index),
+        duration: kCartUndoDuration,
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -527,13 +549,16 @@ class CartLineTile extends ConsumerWidget {
                     SizedBox(
                       width: 44,
                       height: 44,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                        tooltip: context.t('cart.remove'),
-                        onPressed: enabled ? () => cart.remove(p.id) : null,
-                        icon: const BrandIcon(LucideIcons.trash2, size: 18, color: AppColors.ink3),
-                      ),
+                      // Место остаётся: иначе название переносится по-другому и кнопки прыгают под пальцем.
+                      child: atMin
+                          ? null
+                          : IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                              tooltip: context.t('cart.remove'),
+                              onPressed: enabled ? remove : null,
+                              icon: const BrandIcon(LucideIcons.trash2, size: 18, color: AppColors.ink3),
+                            ),
                     ),
                   ],
                 ),
@@ -577,6 +602,7 @@ class CartLineTile extends ConsumerWidget {
                       size: StepperSize.sm,
                       disabled: !enabled,
                       onChanged: (v) => cart.setQty(p.id, v),
+                      onRemove: remove,
                     ),
                     const SizedBox(width: 8),
                     Expanded(

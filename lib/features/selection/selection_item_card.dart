@@ -385,9 +385,10 @@ class RemovedItemsBlock extends StatelessWidget {
 
 /// Блок «Этого не нашли в магазине» с чипами строк списка.
 class NotFoundBlock extends StatelessWidget {
-  const NotFoundBlock({super.key, required this.items});
+  const NotFoundBlock({super.key, required this.items, this.onWriteOperator});
 
   final List<OrderItem> items;
+  final VoidCallback? onWriteOperator;
 
   @override
   Widget build(BuildContext context) {
@@ -417,6 +418,18 @@ class NotFoundBlock extends StatelessWidget {
                 ),
             ],
           ),
+          if (onWriteOperator != null) ...[
+            const SizedBox(height: 14),
+            AppButton(
+              key: const ValueKey('sel-write-operator'),
+              label: context.t('selection.writeOperator'),
+              icon: LucideIcons.messagesSquare,
+              variant: AppButtonVariant.soft,
+              size: AppButtonSize.lg,
+              expand: true,
+              onPressed: onWriteOperator,
+            ),
+          ],
         ],
       ),
     );

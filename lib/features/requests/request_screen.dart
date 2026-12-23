@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -10,6 +12,7 @@ import '../../core/realtime/realtime.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/models.dart';
 import '../../data/repositories/requests_repo.dart';
+import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../orders/order_widgets.dart';
@@ -18,8 +21,8 @@ import '../profile/profile_widgets.dart';
 import 'address_request_widgets.dart';
 import 'request_widgets.dart';
 
-/// Экран заявки `/requests/:id`: статус, шкала этапов, назначенный мастер с кнопкой звонка,
-/// задача и фото, контакты, история, отмена и живые обновления по сокету (`request:changed`).
+/// Экран заявки `/requests/:id` — такой же короткий, как заказ: шаги, срок ответа, мастер или адрес, что просили,
+/// контакты, связь с нами. Обновляется сам по сокету (`request:changed`).
 class RequestScreen extends ConsumerStatefulWidget {
   const RequestScreen({super.key, required this.id});
 
@@ -35,6 +38,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
   bool _loading = true;
   bool _cancelling = false;
   int _seq = 0;
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -50,6 +54,12 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
       _error = null;
       _load();
     }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -105,7 +115,8 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
       final updated = await ref.read(requestsRepoProvider).cancel(r.id, reason: context.t('request.cancelByClient'));
       if (!mounted) return;
       setState(() => _req = updated);
-      showToast(context, context.t('request.cancelled'), tone: ToastTone.success);
+      // «Вы отменили заявку» написано на самой странице — тост повторял бы то же самое.
+      if (_scroll.hasClients) unawaited(_scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve));
     } on ApiException catch (e) {
       if (!mounted) return;
       showToast(context, e.status == 409 && !r.isAddress ? context.t('request.cancelAfterAssign') : e.message, tone: ToastTone.error);
@@ -193,41 +204,46 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
     }
     final r = _req!;
     final lang = context.lang.code;
+    final storePhone = (ref.watch(publicSettingsProvider).value?.store.phone ?? '').trim();
+    const gap = SizedBox(height: 12);
     return RefreshIndicator(
       color: AppColors.lapis,
       onRefresh: () => _load(),
       child: ListView(
+        controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(AppSpacing.page, 14, AppSpacing.page, 32 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 32 + MediaQuery.paddingOf(context).bottom),
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(context.t('request.title', {'n': r.number}), style: AppText.pageTitle),
-              RequestStatusBadge(status: r.status, label: r.statusLabel),
-            ],
-          ),
+          // Номер — в шапке, статус назван один раз: под шагами или в блоке отмены.
           if (r.createdAt != null) ...[
-            const SizedBox(height: 4),
-            Text(dateTime(r.createdAt, lang), style: tabular(AppText.hint)),
+            Text(dateTime(r.createdAt, lang), style: tabular(AppText.text(size: 14, color: AppColors.ink3))),
+            const SizedBox(height: 10),
           ],
-          const SizedBox(height: 16),
           if (r.status == RequestStatus.cancelled)
-            _CancelledBanner(reason: r.cancelReason)
+            CancelledBox(
+              title: context.t(r.cancelledByClient ? 'request.youCancelled' : 'request.cancelledTitle'),
+              reason: r.cancelledByClient ? null : r.cancelReason,
+            )
           else
-            SectionCard(child: RequestTimeline(request: r)),
+            AppCard(padding: const EdgeInsets.fromLTRB(8, 14, 8, 14), child: RequestTimeline(request: r)),
           if (r.status.isWaitingFor(r.form)) ...[
-            const SizedBox(height: 14),
-            _WaitingBanner(address: r.isAddress),
+            gap,
+            WaitingBanner(
+              spinner: false,
+              title: (r.answerText ?? '').trim(),
+              titleKey: const ValueKey('request-answer-time'),
+              text: context.t(
+                r.isAddress ? 'addr.waitingText' : (r.status == RequestStatus.clarifying ? 'request.clarifyText' : 'request.waitingText'),
+              ),
+              onWriteChat: r.answerLate ? () => context.push(AppRoutes.chat()) : null,
+            ),
           ],
           if (r.master != null) ...[
-            const SizedBox(height: 14),
+            gap,
             _MasterCard(request: r),
           ],
           if (r.status == RequestStatus.done && r.master == null && r.finalAmount != null) ...[
-            const SizedBox(height: 14),
+            gap,
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(color: AppColors.leafSoft, borderRadius: BorderRadius.circular(AppRadii.card)),
@@ -245,21 +261,20 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
             ),
           ],
           if (r.isAddress && r.answer != null) ...[
-            const SizedBox(height: 14),
+            gap,
             AddressAnswerCard(
               answer: r.answer!,
               footer: r.canReply ? AddressReplyBox(request: r, onUpdated: (u) => setState(() => _req = u)) : null,
             ),
           ] else if (r.isAddress && r.canReply) ...[
-            const SizedBox(height: 14),
+            gap,
             AddressReplyBox(request: r, onUpdated: (u) => setState(() => _req = u)),
           ],
-          const SizedBox(height: 14),
+          gap,
           if (r.isAddress)
             AddressAskCard(request: r)
           else
             SectionCard(
-              title: context.t('request.task'),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -267,15 +282,10 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
                     children: [
                       SectionIconBadge(iconKey: r.section.icon, size: 32),
                       const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          r.category?.name ?? r.section.name,
-                          style: AppText.text(size: 15, weight: FontWeight.w600, color: AppColors.lapis),
-                        ),
-                      ),
+                      Expanded(child: Text(r.category?.name ?? r.section.name, style: AppText.cardTitle)),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   Text(r.description, style: AppText.text(size: 15, height: 1.45)),
                   if (r.photos.isNotEmpty) ...[
                     const SizedBox(height: 12),
@@ -284,12 +294,14 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
                 ],
               ),
             ),
-          const SizedBox(height: 14),
+          gap,
           SectionCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _InfoLine(icon: LucideIcons.userRound, text: r.contactName),
+                const SizedBox(height: 8),
+                _InfoLine(icon: LucideIcons.phone, text: r.phone, isTabular: true),
                 if (!r.isAddress && (r.address ?? '').trim().isNotEmpty) ...[
                   const SizedBox(height: 8),
                   _InfoLine(icon: LucideIcons.mapPin, text: r.address!.trim()),
@@ -298,73 +310,30 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
                   const SizedBox(height: 8),
                   _InfoLine(icon: LucideIcons.navigation, text: context.t('request.landmarkLine', {'v': r.landmark!.trim()}), muted: true),
                 ],
-                const SizedBox(height: 8),
-                _InfoLine(icon: LucideIcons.phone, text: r.phone, isTabular: true),
                 if ((r.preferredTime ?? '').trim().isNotEmpty) ...[
                   const SizedBox(height: 8),
                   _InfoLine(icon: LucideIcons.calendarClock, text: context.t('request.preferred', {'v': r.preferredTime!.trim()}), muted: true),
                 ],
+                if (r.master == null && (r.priceNote ?? '').trim().isNotEmpty) ...[const SizedBox(height: 8), _PriceLine(note: r.priceNote!.trim())],
               ],
             ),
           ),
-          if ((r.priceNote ?? '').trim().isNotEmpty) ...[
-            const SizedBox(height: 14),
-            SectionCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(context.t('request.price'), style: AppText.hint),
-                  const SizedBox(height: 4),
-                  Text(r.priceNote!.trim(), style: AppText.cardTitle),
-                  if (r.status.isOpen) ...[
-                    const SizedBox(height: 4),
-                    Text(context.t('request.priceNote'), style: AppText.hint),
-                  ],
-                ],
-              ),
-            ),
-          ],
-          if (r.history.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            SectionCard(
-              title: context.t('request.history'),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = r.history.length - 1; i >= 0; i--) ...[
-                    if (i < r.history.length - 1) const Divider(height: 16),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 8,
-                      runSpacing: 2,
-                      children: [
-                        Text(r.history[i].label, style: AppText.text(size: 14.5, weight: FontWeight.w500)),
-                        Text(dateTime(r.history[i].at, lang), style: tabular(AppText.hint)),
-                      ],
-                    ),
-                    if ((r.history[i].note ?? '').trim().isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: '${context.t('addr.moreHelp')}: ',
-                              style: const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            TextSpan(text: r.history[i].note!.trim()),
-                          ],
-                        ),
-                        style: AppText.text(size: 14, color: AppColors.ink2, height: 1.35),
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-            ),
-          ],
           const SizedBox(height: 18),
+          if (storePhone.isNotEmpty) ...[
+            AppButton(
+              key: const ValueKey('req-call-store'),
+              label: context.t('order.call'),
+              icon: LucideIcons.phone,
+              variant: AppButtonVariant.soft,
+              size: AppButtonSize.lg,
+              expand: true,
+              onPressed: () => StoreLinks.open(context, StoreLinks.phone(storePhone)),
+            ),
+            const SizedBox(height: 10),
+          ],
           AppButton(
-            label: context.t('request.contactOperator'),
+            key: const ValueKey('req-write-chat'),
+            label: context.t('order.writeChat'),
             icon: LucideIcons.messagesSquare,
             variant: AppButtonVariant.soft,
             size: AppButtonSize.lg,
@@ -390,79 +359,6 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
   }
 }
 
-class _CancelledBanner extends StatelessWidget {
-  const _CancelledBanner({this.reason});
-
-  final String? reason;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: AppColors.pomegranateSoft, borderRadius: BorderRadius.circular(AppRadii.card)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const BrandIcon(LucideIcons.circleX, size: 20, color: AppColors.pomegranate),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(context.t('request.cancelledTitle'), style: AppText.cardTitle.copyWith(color: AppColors.pomegranate)),
-                if ((reason ?? '').trim().isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(reason!.trim(), style: AppText.text(size: 14, color: AppColors.pomegranate, height: 1.4)),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WaitingBanner extends StatelessWidget {
-  const _WaitingBanner({this.address = false});
-
-  final bool address;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: AppColors.lapis, borderRadius: BorderRadius.circular(AppRadii.card)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: BrandIcon(LucideIcons.clock, size: 22, color: Colors.white),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.t(address ? 'addr.waitingTitle' : 'request.waitingTitle'),
-                  style: AppText.cardTitle.copyWith(color: Colors.white),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  context.t(address ? 'addr.waitingText' : 'request.waitingText'),
-                  style: AppText.text(size: 14, color: Colors.white.withValues(alpha: 0.88), height: 1.4),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _MasterCard extends StatelessWidget {
   const _MasterCard({required this.request});
 
@@ -482,10 +378,7 @@ class _MasterCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            context.t('request.master').toUpperCase(),
-            style: AppText.text(size: 12, weight: FontWeight.w700, color: AppColors.lapis),
-          ),
+          Text(context.t('request.master'), style: AppText.groupLabel.copyWith(color: AppColors.lapis)),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -523,6 +416,10 @@ class _MasterCard extends StatelessWidget {
                 ),
               ],
             ),
+          ],
+          if (request.status != RequestStatus.done && (request.priceNote ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _PriceLine(note: request.priceNote!.trim()),
           ],
           if (request.status == RequestStatus.inProgress) ...[
             const SizedBox(height: 6),
@@ -562,6 +459,24 @@ class _MasterCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// «Стоимость: от 150 сом».
+class _PriceLine extends StatelessWidget {
+  const _PriceLine({required this.note});
+
+  final String note;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(text: '${context.t('request.price')}: ', style: const TextStyle(color: AppColors.ink2)),
+        TextSpan(text: note, style: const TextStyle(fontWeight: FontWeight.w600)),
+      ],
+    ),
+    style: AppText.text(size: 15, height: 1.35),
+  );
 }
 
 class _InfoLine extends StatelessWidget {

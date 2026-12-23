@@ -70,7 +70,6 @@ class _V2ChatRepo extends FakeChatRepo {
   AddressInput? startedAddress;
   String? sentVoicePath;
   int? sentVoiceDuration;
-  int repeatCalls = 0;
 
   @override
   Future<ChatState> start({String? name, String? phone, AddressInput? address}) async {
@@ -106,25 +105,6 @@ class _V2ChatRepo extends FakeChatRepo {
         ),
       ],
     );
-  }
-
-  @override
-  Future<OrderView> repeatLast() async {
-    repeatCalls++;
-    return OrderView.fromJson({
-      'id': 'o_rep',
-      'number': 105,
-      'token': 'tok_rep',
-      'status': 'LIST_RECEIVED',
-      'channel': 'ANDROID',
-      'source': 'LIST',
-      'lang': 'tg',
-      'itemsTotal': 0,
-      'deliveryFee': 0,
-      'total': 0,
-      'hasWeighted': false,
-      'weightPending': false,
-    });
   }
 }
 
@@ -227,6 +207,8 @@ class _V2ListsRepo extends ListsRepo {
     String? landmark,
     double? lat,
     double? lng,
+    String? addToOrderId,
+    String? repeatOfId,
   }) async {
     sentListText = text;
     submittedName = name;
@@ -408,7 +390,7 @@ void main() {
     expect(order.map?.preferred, 'https://maps.google.com/?q=38.56,68.78');
   });
 
-  testWidgets('ChatScreen first screen: list first, then contact sheet with label + geolocation without typing address at 360px in tg', (tester) async {
+  testWidgets('HomeScreen first screen: list first, then contact sheet with geolocation without typing address at 360px in tg', (tester) async {
     useNarrowPhone(tester, height: 1100);
     final env = await TestEnv.create(lang: 'tg');
     final state = ChatState.fromJson({
@@ -421,8 +403,7 @@ void main() {
     final listsRepo = _V2ListsRepo(ApiClient(env.store));
 
     await tester.pumpWidget(
-      env.app(
-        const ChatScreen(isRootTab: true),
+      env.homeApp(
         overrides: [
           chatRepoProvider.overrideWithValue(chatRepo),
           listsRepoProvider.overrideWithValue(listsRepo),
@@ -436,7 +417,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('chat-list-start')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-how-it-works')), findsOneWidget);
     expect(find.text('Ба шумо чӣ биёрем?'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('list-note-text')), 'шир 2\nнон');
@@ -448,8 +429,7 @@ void main() {
     expect(find.text('Як бор мепурсем. Рамзи SMS лозим нест.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('contact-phone')), '901234567');
-    await tester.tap(find.text('Хона'));
-    await tester.pumpAndSettle();
+    expect(find.text('Хона'), findsNothing); // метки адреса — в профиле, здесь только нужное
     await tester.tap(find.byKey(const ValueKey('addr-geo-btn')));
     await tester.pumpAndSettle();
     expect(find.text('Ҷойгиршавӣ илова шуд'), findsWidgets);
@@ -469,7 +449,7 @@ void main() {
     expect(listsRepo.submittedLng, 68.7870);
   });
 
-  testWidgets('ChatScreen voice message bubble, voice recording bar, and repeat-last API at 360px in tg', (tester) async {
+  testWidgets('ChatScreen voice message bubble, and voice recording bar at 360px in tg', (tester) async {
     useNarrowPhone(tester, height: 900);
     final env = await TestEnv.create(profile: CustomerProfile.fromJson(sampleCustomer), session: true, lang: 'tg');
     final state = ChatState.fromJson({
@@ -530,13 +510,7 @@ void main() {
     expect(recorder.stopped, isTrue);
     expect(chatRepo.sentVoicePath, '/tmp/voice_test.m4a');
     expect(chatRepo.sentVoiceDuration, greaterThanOrEqualTo(1));
-
-    // Повтор последнего заказа через POST /chat/repeat-last.
-    await tester.tap(find.text('Такрори фармоиши пештара'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Такрор кардан'));
-    await tester.pumpAndSettle();
-    expect(chatRepo.repeatCalls, 1);
+    expect(find.text('Такрори фармоиши пештара'), findsOneWidget);
   });
 
   test('ChatController ignores request notifications in chat stream', () async {
@@ -921,13 +895,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Хона · кӯч. Рӯдакӣ 10'), findsOneWidget);
-    expect(find.text('Кор · Сомонӣ 25'), findsOneWidget);
+    expect(find.text('кӯч. Рӯдакӣ 10'), findsOneWidget);
+    expect(find.text('Сомонӣ 25'), findsOneWidget);
     expect(find.text('Суроғаи дигар'), findsOneWidget);
 
     // Переключаем сохранённый адрес на «Кор» и подтверждаем без ввода телефона и без SMS.
-    await tester.ensureVisible(find.text('Кор · Сомонӣ 25'));
-    await tester.tap(find.text('Кор · Сомонӣ 25'));
+    await tester.ensureVisible(find.text('Сомонӣ 25'));
+    await tester.tap(find.text('Сомонӣ 25'));
     await tester.pumpAndSettle();
 
     final confirmLabel = env.dicts.translator(AppLang.tg).t('app.flow.selection.confirm');
@@ -980,7 +954,7 @@ void main() {
     tester,
   ) async {
     useNarrowPhone(tester, height: 800);
-    final env = await TestEnv.create(profile: CustomerProfile.fromJson(sampleCustomer), session: true, lang: 'tg');
+    final env = await TestEnv.create(profile: CustomerProfile.fromJson(sampleCustomer), session: true, lang: 'tg', voiceHintSeen: false);
     final chatRepo = _V2ChatRepo(
       env.store,
       ChatState.fromJson({
@@ -1019,12 +993,14 @@ void main() {
     // Голосовое сообщение от оператора отображается в ленте с длительностью и именем оператора.
     expect(find.text('Мадина'), findsOneWidget);
     expect(find.text('0:18'), findsOneWidget);
-    // Подсказка про голосовые видна при первом открытии и закрывается навсегда.
+    // Подсказка про голосовые видна один раз: запоминается сразу и занимает место быстрых кнопок.
     expect(find.byKey(const ValueKey('chat-voice-hint')), findsOneWidget);
+    expect(env.prefs.getBool('ydm.voiceHintSeen'), isTrue);
+    expect(find.text('Рӯйхат навиштан'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('chat-voice-hint-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chat-voice-hint')), findsNothing);
-    expect(env.prefs.getBool('ydm.voiceHintSeen'), isTrue);
+    expect(find.text('Рӯйхат навиштан'), findsOneWidget);
 
     // Вводим текст: и кнопка микрофона, и кнопка отправки видны одновременно без переполнения.
     await tester.enterText(find.byType(TextField), 'Салом');

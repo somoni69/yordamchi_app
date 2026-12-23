@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -15,6 +16,7 @@ import '../../core/i18n/i18n.dart';
 import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/models.dart';
+import '../../data/repositories/profile_repo.dart';
 import '../../data/repositories/requests_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
@@ -107,6 +109,9 @@ class _RequestFormState extends ConsumerState<RequestForm> {
   final _timeOwn = TextEditingController();
   final _name = TextEditingController();
   final _phone = TextEditingController(text: '+992 ');
+  String? _autoName;
+  String? _autoPhone;
+  String? _autoAddress;
 
   String _categoryId = '';
   String? _timeKey;
@@ -120,6 +125,11 @@ class _RequestFormState extends ConsumerState<RequestForm> {
   void initState() {
     super.initState();
     _prefill(ref.read(sessionProvider));
+    // Имя и телефон могли поменять на другом устройстве — тихо освежаем профиль.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(sessionProvider) == null) return;
+      unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
+    });
   }
 
   @override
@@ -135,24 +145,26 @@ class _RequestFormState extends ConsumerState<RequestForm> {
 
   void _prefill(CustomerProfile? p) {
     final prefs = ref.read(deliveryPrefsProvider);
-    if (_name.text.trim().isEmpty) {
+    // Профиль важнее прошлой заявки и приходит позже неё: своё подставленное значение обновляем, введённое клиентом — нет.
+    if (_name.text.trim().isEmpty || _name.text == _autoName) {
       final n = (p?.name ?? '').trim().isNotEmpty ? p!.name!.trim() : prefs.name;
-      if (n != null && n.isNotEmpty) _name.text = n;
+      if (n != null && n.isNotEmpty) _name.text = _autoName = n;
     }
-    if (_phone.text.trim().length <= 5) {
+    if (_phone.text.trim().length <= 5 || _phone.text == _autoPhone) {
       final ph = p?.effectivePhone ?? prefs.phone;
-      if (ph != null && ph.isNotEmpty) _phone.text = phoneMask(ph);
+      if (ph != null && ph.isNotEmpty) _phone.text = _autoPhone = phoneMask(ph);
     }
+    final def = preferredAddress(usableAddresses(p?.addresses));
     if (_address.text.trim().isEmpty) {
-      final a = p?.defaultAddress?.text ?? p?.addresses.firstOrNull?.text ?? prefs.address;
-      if (a != null && a.isNotEmpty) _address.text = a;
+      final a = def?.text ?? draftForUnsaved(p?.addresses, prefsAddress: prefs.address, prefsLandmark: prefs.landmark).text;
+      if (a.isNotEmpty) _address.text = _autoAddress = a;
     }
     if (_landmark.text.trim().isEmpty) {
-      final lm = p?.defaultAddress?.landmark ?? prefs.landmark;
+      final lm = def?.landmark ?? prefs.landmark;
       if (lm != null && lm.trim().isNotEmpty) _landmark.text = lm.trim();
     }
-    if (_point == null && (p?.defaultAddress?.hasPoint ?? false)) {
-      _point = GeoPoint(lat: p!.defaultAddress!.lat!, lng: p.defaultAddress!.lng!);
+    if (_point == null && (def?.hasPoint ?? false)) {
+      _point = GeoPoint(lat: def!.lat!, lng: def.lng!);
     }
   }
 
@@ -300,7 +312,14 @@ class _RequestFormState extends ConsumerState<RequestForm> {
     ref.listen<CustomerProfile?>(sessionProvider, (_, next) => _prefill(next));
 
     final profile = ref.watch(sessionProvider);
-    final savedAddresses = profile != null && profile.addresses.length > 1 ? profile.addresses : const <Address>[];
+    final usable = usableAddresses(profile?.addresses);
+    final savedAddresses = usable.length > 1 ? usable : const <Address>[];
+    final addressText = _address.text.trim();
+    final needsAddressFix =
+        addressText.isNotEmpty &&
+        addressText == _autoAddress?.trim() &&
+        !_errors.containsKey('address') &&
+        !isUsablePlace(text: addressText, landmark: _landmark.text, hasPoint: _point != null);
     final cats = widget.section.categories.where((c) => c.isActive).toList();
 
     return Column(
@@ -330,6 +349,14 @@ class _RequestFormState extends ConsumerState<RequestForm> {
             children: [
               if (cats.isNotEmpty) ...[
                 Text(context.t('request.category'), style: AppText.cardTitle),
+                // Ошибка — над плитками: под ними её не видно за краем экрана.
+                if (_errors['category'] != null) ...[
+                  const SizedBox(height: 6),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(_errors['category']!, key: const ValueKey('rf-category-error'), style: AppText.error),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 _CategoryGrid(
                   categories: cats,
@@ -340,10 +367,6 @@ class _RequestFormState extends ConsumerState<RequestForm> {
                     _clearError('category');
                   },
                 ),
-                if (_errors['category'] != null) ...[
-                  const SizedBox(height: 6),
-                  Text(_errors['category']!, style: AppText.text(size: 13, color: AppColors.pomegranate)),
-                ],
                 const SizedBox(height: 18),
               ],
               AppTextField(
@@ -411,6 +434,10 @@ class _RequestFormState extends ConsumerState<RequestForm> {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (needsAddressFix) ...[
+                InfoBox.amber(key: const ValueKey('address-note'), icon: LucideIcons.mapPin, text: context.t('address.fixVague')),
+                const SizedBox(height: 10),
+              ],
               AppTextField(
                 key: const ValueKey('rf-address'),
                 controller: _address,
@@ -465,12 +492,24 @@ class _RequestFormState extends ConsumerState<RequestForm> {
                 key: const ValueKey('rf-landmark'),
                 controller: _landmark,
                 label: context.t('request.landmark'),
+                labelNote: context.t('request.optional'),
+                onChanged: (_) {
+                  _clearError('address');
+                  setState(() {});
+                },
                 placeholder: context.t('request.landmarkPlaceholder'),
                 maxLength: 200,
                 textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 18),
-              Text(context.t('request.time'), style: AppText.cardTitle),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: context.t('request.time'), style: AppText.cardTitle),
+                    TextSpan(text: ' · ${context.t('request.optional')}', style: AppText.text(size: 13.5, color: AppColors.ink3)),
+                  ],
+                ),
+              ),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,

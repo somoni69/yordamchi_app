@@ -11,6 +11,7 @@ class AppTextField extends StatelessWidget {
     super.key,
     this.controller,
     this.label,
+    this.labelNote,
     this.placeholder,
     this.hint,
     this.error,
@@ -39,6 +40,9 @@ class AppTextField extends StatelessWidget {
 
   final TextEditingController? controller;
   final String? label;
+
+  /// Приглушённая пометка после подписи: «· необязательно».
+  final String? labelNote;
 
   /// Плейсхолдер внутри поля.
   final String? placeholder;
@@ -120,7 +124,18 @@ class AppTextField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (label != null) ...[Text(label!, style: AppText.label), const SizedBox(height: AppSpacing.labelGap)],
+        if (label != null) ...[
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: label),
+                if (labelNote != null) TextSpan(text: ' · $labelNote', style: const TextStyle(color: AppColors.ink3, fontWeight: FontWeight.w400)),
+              ],
+            ),
+            style: AppText.label,
+          ),
+          const SizedBox(height: AppSpacing.labelGap),
+        ],
         field,
         if (hasError) ...[
           const SizedBox(height: 6),

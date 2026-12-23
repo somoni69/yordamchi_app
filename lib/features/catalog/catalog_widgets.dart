@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/models.dart';
@@ -155,81 +156,74 @@ class _SkeletonCard extends StatelessWidget {
   }
 }
 
-/// Фильтры ленты: сортировка + «Со скидкой» + «В наличии».
+/// Фильтры ленты: сортировка, «Со скидкой», «В наличии», цена.
 @immutable
 class CatalogFilters {
-  const CatalogFilters({this.sort, this.promo = false, this.inStock = false});
+  const CatalogFilters({this.sort, this.promo = false, this.inStock = false, this.minPrice, this.maxPrice});
 
   /// null — по умолчанию (popular, а при поиске — по совпадению).
   final String? sort;
   final bool promo;
   final bool inStock;
+  final double? minPrice;
+  final double? maxPrice;
 
-  bool get isActive => sort != null || promo || inStock;
+  /// Сколько фильтров включено — цифра на кнопке «Фильтры». Цена «от — до» считается одним.
+  int get activeCount => [sort != null, promo, inStock, minPrice != null || maxPrice != null].where((on) => on).length;
 
-  CatalogFilters copyWith({String? Function()? sort, bool? promo, bool? inStock}) =>
-      CatalogFilters(sort: sort == null ? this.sort : sort(), promo: promo ?? this.promo, inStock: inStock ?? this.inStock);
+  /// Список товаров сужен (сортировка его не меняет).
+  bool get narrows => promo || inStock || minPrice != null || maxPrice != null;
 
-  ProductQuery toQuery({String? q, String? category}) =>
-      ProductQuery(q: q, category: category, sort: sort, promo: promo ? true : null, inStock: inStock ? true : null);
+  ProductQuery toQuery({String? q, String? category, String? section}) => ProductQuery(
+    section: section,
+    q: q,
+    category: category,
+    sort: sort,
+    promo: promo ? true : null,
+    inStock: inStock ? true : null,
+    minPrice: minPrice,
+    maxPrice: maxPrice,
+  );
 }
 
-/// Панель фильтров: все кнопки видны сразу (переносятся на новую строку, без горизонтальной прокрутки). [searching] — по умолчанию сортировка «по совпадению».
-class FilterBar extends StatelessWidget {
-  const FilterBar({super.key, required this.filters, required this.onChanged, this.searching = false});
+/// Одна строка над товарами: «Найдено N товаров» и кнопка «Фильтры» (шторка снизу).
+/// [searching] — по умолчанию сортировка «по совпадению». По слову ничего не нашли — строки нет: сразу «Отправить список».
+class FilterBar extends ConsumerWidget {
+  const FilterBar({super.key, required this.filters, required this.query, required this.onChanged, this.searching = false});
 
   final CatalogFilters filters;
+
+  /// Запрос ленты под строкой — из него берётся число товаров.
+  final ProductQuery query;
   final ValueChanged<CatalogFilters> onChanged;
   final bool searching;
 
   @override
-  Widget build(BuildContext context) {
-    final defaultSort = searching ? null : 'popular';
-    final current = filters.sort ?? defaultSort;
-    final sortKey = current == null
-        ? 'catalog.sortRelevance'
-        : catalogSorts.firstWhere((s) => s.$1 == current, orElse: () => catalogSorts.first).$2;
-
+  Widget build(BuildContext context, WidgetRef ref) {
+    final total = ref.watch(productPagerProvider(query)).value?.total;
+    if (searching && total == 0 && !filters.narrows) return const SizedBox.shrink();
+    final count = filters.activeCount;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.page),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Row(
         children: [
+          Expanded(
+            child: Text(
+              total == null ? '' : context.t('catalog.found', {'count': total}),
+              style: AppText.text(size: 14, color: AppColors.ink3),
+            ),
+          ),
+          const SizedBox(width: 12),
           _Pill(
-            icon: LucideIcons.arrowUpDown,
-            label: context.t(sortKey),
-            trailing: LucideIcons.chevronDown,
-            semanticsLabel: '${context.t('catalog.sort')}: ${context.t(sortKey)}',
+            key: const ValueKey('catalog-filters'),
+            icon: LucideIcons.slidersHorizontal,
+            label: context.t('catalog.filters'),
+            badge: count,
             onTap: () async {
-              final picked = await showSortSheet(context, current: current, searching: searching);
-              if (picked == null) return;
-              final value = picked.isEmpty ? null : picked;
-              onChanged(filters.copyWith(sort: () => value == defaultSort ? null : value));
+              final next = await showFilterSheet(context, filters: filters, searching: searching);
+              if (next != null) onChanged(next);
             },
           ),
-          _Pill(
-            icon: LucideIcons.percent,
-            label: context.t('catalog.onlyPromo'),
-            selected: filters.promo,
-            bg: AppColors.apricotSoft,
-            fg: const Color(0xFF8A4B00),
-            selectedBg: AppColors.apricot,
-            selectedFg: AppColors.ink,
-            onTap: () => onChanged(filters.copyWith(promo: !filters.promo)),
-          ),
-          _Pill(
-            icon: LucideIcons.packageCheck,
-            label: context.t('catalog.onlyInStock'),
-            selected: filters.inStock,
-            bg: AppColors.leafSoft,
-            fg: AppColors.leaf,
-            selectedBg: AppColors.leaf,
-            selectedFg: Colors.white,
-            onTap: () => onChanged(filters.copyWith(inStock: !filters.inStock)),
-          ),
-          if (filters.isActive) TextButton(onPressed: () => onChanged(const CatalogFilters()), child: Text(context.t('catalog.reset'))),
         ],
       ),
     );
@@ -237,60 +231,54 @@ class FilterBar extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    required this.onTap,
-    this.icon,
-    this.trailing,
-    this.selected = false,
-    this.bg = AppColors.surface,
-    this.fg = AppColors.ink2,
-    this.selectedBg = AppColors.ink,
-    this.selectedFg = Colors.white,
-    this.semanticsLabel,
-  });
+  const _Pill({super.key, required this.label, required this.onTap, this.icon, this.selected = false, this.badge = 0});
 
   final String label;
   final VoidCallback onTap;
   final IconData? icon;
-  final IconData? trailing;
   final bool selected;
-  final Color bg;
-  final Color fg;
-  final Color selectedBg;
-  final Color selectedFg;
-  final String? semanticsLabel;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
-    final b = selected ? selectedBg : bg;
-    final f = selected ? selectedFg : fg;
-    final bordered = b == AppColors.surface;
+    final fg = selected ? Colors.white : AppColors.ink2;
     return Semantics(
       button: true,
       selected: selected,
-      onTap: semanticsLabel != null ? onTap : null,
-      label: semanticsLabel,
-      excludeSemantics: semanticsLabel != null,
       child: Material(
-        color: b,
-        shape: StadiumBorder(side: bordered ? const BorderSide(color: AppColors.line) : BorderSide.none),
+        color: selected ? AppColors.lapis : AppColors.surface,
+        shape: StadiumBorder(side: selected ? BorderSide.none : const BorderSide(color: AppColors.line)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[Icon(selected ? LucideIcons.check : icon, size: 16, color: f), const SizedBox(width: 6)],
-                Text(
-                  label,
-                  style: AppText.text(size: 14, weight: FontWeight.w600, color: f),
-                ),
-                if (trailing != null) ...[const SizedBox(width: 4), Icon(trailing, size: 16, color: f)],
-              ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[Icon(icon, size: 16, color: fg), const SizedBox(width: 6)],
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: AppText.text(size: 14, weight: FontWeight.w600, color: fg),
+                    ),
+                  ),
+                  if (badge > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(color: AppColors.lapis, shape: BoxShape.circle),
+                      child: Text(
+                        '$badge',
+                        style: tabular(AppText.text(size: 12, weight: FontWeight.w700, color: Colors.white, height: 1)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -299,57 +287,141 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Шторка выбора сортировки. Возвращает код сортировки ('' — по совпадению) или null (закрыли).
-Future<String?> showSortSheet(BuildContext context, {String? current, bool searching = false}) {
-  return showAppBottomSheet<String>(
+/// Цена из поля: «12,5» и «12.5» — это 12.5; не число — фильтра нет.
+double? parsePrice(String raw) {
+  final v = double.tryParse(raw.replaceAll(RegExp(r'\s'), '').replaceAll(',', '.'));
+  return v == null || !v.isFinite || v < 0 ? null : v;
+}
+
+/// Шторка «Фильтры»: сортировка, какие товары, цена. Возвращает новый набор или null (закрыли).
+Future<CatalogFilters?> showFilterSheet(BuildContext context, {required CatalogFilters filters, bool searching = false}) {
+  return showAppBottomSheet<CatalogFilters>(
     context,
-    title: context.t('catalog.sort'),
-    builder: (ctx) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (searching) _SortRow(label: ctx.t('catalog.sortRelevance'), selected: current == null, value: ''),
-        for (final s in catalogSorts) _SortRow(label: ctx.t(s.$2), selected: current == s.$1, value: s.$1),
-      ],
-    ),
+    title: context.t('catalog.filters'),
+    builder: (_) => _FilterSheetBody(initial: filters, searching: searching),
   );
 }
 
-class _SortRow extends StatelessWidget {
-  const _SortRow({required this.label, required this.selected, required this.value});
+class _FilterSheetBody extends StatefulWidget {
+  const _FilterSheetBody({required this.initial, required this.searching});
 
-  final String label;
-  final bool selected;
-  final String value;
+  final CatalogFilters initial;
+  final bool searching;
+
+  @override
+  State<_FilterSheetBody> createState() => _FilterSheetBodyState();
+}
+
+class _FilterSheetBodyState extends State<_FilterSheetBody> {
+  static String _priceText(double? v) => v == null ? '' : num3(v);
+
+  late final String? _defaultSort = widget.searching ? null : catalogSorts.first.$1;
+  late String? _sort = widget.initial.sort ?? _defaultSort;
+  late bool _promo = widget.initial.promo;
+  late bool _inStock = widget.initial.inStock;
+  late final _min = TextEditingController(text: _priceText(widget.initial.minPrice));
+  late final _max = TextEditingController(text: _priceText(widget.initial.maxPrice));
+
+  @override
+  void dispose() {
+    _min.dispose();
+    _max.dispose();
+    super.dispose();
+  }
+
+  void _apply() => Navigator.of(context).pop(
+    CatalogFilters(
+      sort: _sort == _defaultSort ? null : _sort,
+      promo: _promo,
+      inStock: _inStock,
+      minPrice: parsePrice(_min.text),
+      maxPrice: parsePrice(_max.text),
+    ),
+  );
+
+  Widget _group(String titleKey, Widget child) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(context.t(titleKey), style: AppText.groupLabel),
+      const SizedBox(height: 8),
+      child,
+      const SizedBox(height: 18),
+    ],
+  );
+
+  Widget _price(String key, TextEditingController controller) => Expanded(
+    child: AppTextField(
+      key: ValueKey(key),
+      controller: controller,
+      placeholder: context.t(key),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      style: tabular(AppText.input),
+      onSubmitted: (_) => _apply(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: InkWell(
-        onTap: () => Navigator.of(context).pop(value),
-        borderRadius: BorderRadius.circular(AppRadii.button),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(color: selected ? AppColors.lapisSoft : null, borderRadius: BorderRadius.circular(AppRadii.button)),
-          child: Row(
+    final sorts = [if (widget.searching) (null, 'catalog.sortRelevance'), ...catalogSorts];
+    final apply = AppButton(
+      key: const ValueKey('filters-apply'),
+      label: context.t('catalog.apply'),
+      size: AppButtonSize.lg,
+      expand: true,
+      onPressed: _apply,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _group(
+          'catalog.sort',
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: AppText.text(
-                    size: 15.5,
-                    weight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? AppColors.lapis : AppColors.ink,
-                  ),
-                ),
-              ),
-              if (selected) const Icon(LucideIcons.check, size: 20, color: AppColors.lapis),
+              for (final (value, key) in sorts)
+                _Pill(label: context.t(key), selected: _sort == value, onTap: () => setState(() => _sort = value)),
             ],
           ),
         ),
-      ),
+        _group(
+          'catalog.show',
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _Pill(label: context.t('catalog.onlyPromo'), selected: _promo, onTap: () => setState(() => _promo = !_promo)),
+              _Pill(label: context.t('catalog.onlyInStock'), selected: _inStock, onTap: () => setState(() => _inStock = !_inStock)),
+            ],
+          ),
+        ),
+        _group(
+          'catalog.price',
+          Row(
+            children: [
+              _price('catalog.priceFrom', _min),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text('—', style: TextStyle(color: AppColors.ink3)),
+              ),
+              _price('catalog.priceTo', _max),
+            ],
+          ),
+        ),
+        apply,
+        if (widget.initial.activeCount > 0) ...[
+          const SizedBox(height: 10),
+          AppButton(
+            key: const ValueKey('filters-reset'),
+            label: context.t('catalog.reset'),
+            variant: AppButtonVariant.secondary,
+            size: AppButtonSize.lg,
+            expand: true,
+            onPressed: () => Navigator.of(context).pop(const CatalogFilters()),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -436,7 +508,7 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
               AppButton(
                 label: context.t('catalog.sendList'),
                 icon: LucideIcons.notebookPen,
-                onPressed: onSendList ?? () => context.go(searchQ.isNotEmpty ? AppRoutes.blankAdd(searchQ) : AppRoutes.blank),
+                onPressed: onSendList ?? () => context.go(searchQ.isNotEmpty ? AppRoutes.blankAdd(searchQ) : AppRoutes.home),
               ),
             ],
           ),
@@ -447,12 +519,6 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
 
   final pager = ref.read(provider.notifier);
   return [
-    SliverPadding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 0, AppSpacing.page, 10),
-      sliver: SliverToBoxAdapter(
-        child: Text(context.t('catalog.found', {'count': data.total}), style: AppText.text(size: 14, color: AppColors.ink3)),
-      ),
-    ),
     ProductSliverGrid(products: data.items, onNearEnd: data.hasMore && !data.loadingMore && data.moreError == null ? pager.loadMore : null),
     SliverToBoxAdapter(
       child: Padding(

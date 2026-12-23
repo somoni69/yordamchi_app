@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yordamchi/core/api/api_client.dart';
@@ -14,6 +15,7 @@ import 'package:yordamchi/core/storage.dart';
 import 'package:yordamchi/core/theme/app_theme.dart';
 import 'package:yordamchi/data/models/models.dart';
 import 'package:yordamchi/data/repositories/repositories.dart';
+import 'package:yordamchi/features/home/home_screen.dart';
 
 /// Профиль без сети: me() отдаёт закэшированный профиль.
 class FakeProfileRepo extends ProfileRepo {
@@ -66,9 +68,10 @@ class TestEnv {
   /// Словари грузятся один раз: повторный rootBundle.loadString больших файлов в fake-async зависает.
   static Dictionaries? _dicts;
 
-  static Future<TestEnv> create({CustomerProfile? profile, bool session = false, String lang = 'ru'}) async {
+  static Future<TestEnv> create({CustomerProfile? profile, bool session = false, String lang = 'ru', bool voiceHintSeen = true}) async {
     SharedPreferences.setMockInitialValues({
       'ydm.locale': lang,
+      if (voiceHintSeen) 'ydm.voiceHintSeen': true,
       if (profile != null) 'ydm.c.profile': jsonEncode(profile.toJson()),
     });
     FlutterSecureStorage.setMockInitialValues({
@@ -82,7 +85,29 @@ class TestEnv {
     return TestEnv(prefs, store, dicts);
   }
 
-  Widget app(Widget home, {List<Override> overrides = const [], ProfileRepo? profileRepo}) {
+  /// Главная с маршрутами: после отправки списка приложение переходит на вкладку чата.
+  Widget homeApp({List<Override> overrides = const [], ProfileRepo? profileRepo}) => app(
+    const SizedBox.shrink(),
+    profileRepo: profileRepo,
+    router: GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+        GoRoute(path: '/messages', builder: (_, _) => const Scaffold(body: Text('chat-tab'))),
+        GoRoute(path: '/orders/:id', builder: (_, s) => Scaffold(body: Text('order-${s.pathParameters['id']}'))),
+      ],
+    ),
+    overrides: [
+      sectionsProvider.overrideWith((ref) async => const []),
+      bannersProvider.overrideWith((ref) async => const []),
+      promotionsProvider.overrideWith((ref) async => const []),
+      newProductsProvider.overrideWith((ref) async => const []),
+      popularProductsProvider.overrideWith((ref) async => const []),
+      categoriesProvider.overrideWith((ref) async => const []),
+      ...overrides,
+    ],
+  );
+
+  Widget app(Widget home, {List<Override> overrides = const [], ProfileRepo? profileRepo, GoRouter? router}) {
     return ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
@@ -96,6 +121,16 @@ class TestEnv {
         builder: (context, ref, _) {
           final lang = ref.watch(localeProvider);
           final translator = ref.watch(translatorProvider);
+          if (router != null) {
+            return MaterialApp.router(
+              theme: AppTheme.light(),
+              locale: lang.locale,
+              supportedLocales: appSupportedLocales,
+              localizationsDelegates: appLocalizationsDelegates,
+              builder: (context, child) => TranslatorScope(translator: translator, lang: lang, child: child!),
+              routerConfig: router,
+            );
+          }
           return MaterialApp(
             theme: AppTheme.light(),
             locale: lang.locale,

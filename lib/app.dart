@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/i18n/fallback_localizations.dart';
@@ -11,8 +12,12 @@ import 'core/realtime/realtime.dart';
 import 'core/theme/app_theme.dart';
 import 'data/models/chat.dart';
 import 'features/chat/chat_controller.dart';
+import 'features/orders/orders_providers.dart';
 import 'router.dart';
 import 'shared/widgets/toast.dart';
+
+/// После «Отправить» клиент сам переходит в чат или на страницу заказа — ждём, не покажется ли «принят» уже там.
+const Duration _acceptedDelay = Duration(milliseconds: 1500);
 
 /// Текст тоста для входящего сообщения чата, пока клиент на другой вкладке.
 String chatToastText(ChatMessage m, Translator t) {
@@ -33,6 +38,20 @@ class YordamchiApp extends ConsumerStatefulWidget {
 class _YordamchiAppState extends ConsumerState<YordamchiApp> {
   StreamSubscription<PushMessage>? _pushSub;
   StreamSubscription<ChatMessage>? _chatSub;
+  late final RealtimeService _realtime = ref.read(realtimeProvider);
+  bool _wasConnected = false;
+  Timer? _acceptedTimer;
+
+  /// Связь вернулась: что изменилось в заказах и чате, пока сокета не было, событием уже не придёт.
+  void _onConnection() {
+    if (!_realtime.connected.value) return;
+    if (_wasConnected) {
+      ref.invalidate(myOrdersProvider);
+      ref.invalidate(chatControllerProvider);
+      ref.read(reconnectProvider.notifier).bump();
+    }
+    _wasConnected = true;
+  }
 
   @override
   void initState() {
@@ -47,18 +66,45 @@ class _YordamchiAppState extends ConsumerState<YordamchiApp> {
       if (text != null && text.isNotEmpty) showGlobalToast(text);
     });
     // Сообщение оператора по сокету, пока клиент на другой вкладке — счётчик + тост (ТЗ v2).
-    _chatSub = ref.read(realtimeProvider).chatMessage.listen((m) {
+    _realtime.connected.addListener(_onConnection);
+    _chatSub = _realtime.chatMessage.listen((m) {
       if (m.isMine || (m.meta?.isRequest == true && m.meta?.isAddress != true)) return;
-      if (ref.read(chatActiveProvider)) return;
+      if (_inChat(router)) return;
+      final meta = m.meta;
+      // Сам подтвердил только что — «Заказ подтверждён» уже на экране.
+      if (meta?.isConfirmedStatus == true && ref.read(confirmedHereProvider).contains(meta?.orderId)) return;
+      // «Список принят» — не ответ оператора: одна строка, без счётчика на «Чате».
+      if (meta?.kind == 'autoreply' && (meta?.event ?? '').isNotEmpty && (meta?.orderId ?? '').isNotEmpty) {
+        _acceptedTimer?.cancel();
+        _acceptedTimer = Timer(_acceptedDelay, () => _showAccepted(router, meta!));
+        return;
+      }
       ref.read(chatUnreadCountProvider.notifier).increment();
       showGlobalToast(chatToastText(m, ref.read(translatorProvider)));
     });
   }
 
+  static String _path(GoRouter router) {
+    final matches = router.routerDelegate.currentConfiguration;
+    return matches.isEmpty ? '' : matches.last.matchedLocation;
+  }
+
+  /// Открыт чат: вкладка или экран поверх вкладок.
+  bool _inChat(GoRouter router) => _path(router) == AppRoutes.chat() || ref.read(chatActiveProvider);
+
+  /// Только если клиент ушёл и из чата, и со страницы этого заказа.
+  void _showAccepted(GoRouter router, ChatMeta meta) {
+    if (!mounted || _inChat(router) || _path(router) == AppRoutes.order(meta.orderId!)) return;
+    final key = meta.event == 'added' ? 'addition.added' : 'chat.listAccepted';
+    showGlobalToast(ref.read(translatorProvider).t(key, {'n': meta.number ?? ''}), oneLine: true);
+  }
+
   @override
   void dispose() {
+    _acceptedTimer?.cancel();
     _pushSub?.cancel();
     _chatSub?.cancel();
+    _realtime.connected.removeListener(_onConnection);
     super.dispose();
   }
 

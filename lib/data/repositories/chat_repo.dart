@@ -6,7 +6,6 @@ import '../../core/api/session.dart';
 import '../models/chat.dart';
 import '../models/customer.dart';
 import '../models/json.dart';
-import '../models/order.dart';
 import 'multipart.dart';
 
 /// Чат с оператором (Bearer, гость допустим — сессия создаётся лениво).
@@ -55,9 +54,14 @@ class ChatRepo {
     return ChatSendResult.fromJson(asMap(await _api.post('/chat/messages', body: form, requireSession: true)));
   }
 
-  /// POST /chat/repeat-last — повторить последний выполненный заказ.
-  Future<OrderView> repeatLast() async =>
-      OrderView.fromJson(asMap(await _api.post('/chat/repeat-last', body: const <String, dynamic>{}, requireSession: true)));
+  /// POST /chat/messages/{id}/addition — ответ на вопрос под сообщением: `add` (к заказу, который подбирают) или `new`.
+  /// 409 — заказ уже подобран, остался только новый.
+  Future<List<ChatMessage>> answerAddition(String messageId, String action) async => asList(
+    asMap(
+      await _api.post('/chat/messages/${Uri.encodeComponent(messageId)}/addition', body: {'action': action}, requireSession: true),
+    )['messages'],
+    ChatMessage.fromJson,
+  );
 
   /// GET /chat/notify — ссылка на Telegram-бота для уведомлений (null на старом API или без сессии).
   Future<NotifyState?> notifyState() async {

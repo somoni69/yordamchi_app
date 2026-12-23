@@ -119,6 +119,12 @@ class CartController extends Notifier<List<CartLine>> {
     ]);
   }
 
+  /// «Вернуть» удалённое: на прежнее место и в прежнем количестве. Товар уже добавили снова — не трогаем.
+  void restore(CartLine line, int index) {
+    if (state.any((l) => l.product.id == line.product.id)) return;
+    _commit([...state]..insert(index.clamp(0, state.length), line));
+  }
+
   /// Очистить. [sync] = false — сервер уже очистил корзину сам (POST /orders/cart).
   void clear({bool sync = true}) {
     if (state.isEmpty) return;

@@ -249,7 +249,7 @@ class _RequestRowCard extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         Text(context.t('request.title', {'n': item.number}), style: AppText.cardTitle),
-                        RequestStatusBadge(status: item.status, label: item.statusLabel),
+                        RequestStatusBadge(status: item.status, isAddress: item.isAddress),
                       ],
                     ),
                     const SizedBox(height: 4),
