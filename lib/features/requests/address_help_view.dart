@@ -259,7 +259,7 @@ class _AddressHelpViewState extends ConsumerState<AddressHelpView> {
       errDestination: context.t('addr.destinationErr'),
       errDescription: context.t('addr.seenErr'),
       errName: context.t('request.nameErr'),
-      errPhone: context.t('request.phoneErr'),
+      errPhone: phoneError(context, _phone.text) ?? '',
     );
     setState(() => _errors = e);
     if (e.isNotEmpty) {
@@ -692,10 +692,10 @@ class _AddPhotoButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            width: 80,
+            width: 108,
             height: 80,
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

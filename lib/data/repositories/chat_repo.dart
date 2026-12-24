@@ -54,8 +54,11 @@ class ChatRepo {
     return ChatSendResult.fromJson(asMap(await _api.post('/chat/messages', body: form, requireSession: true)));
   }
 
-  /// POST /chat/messages/{id}/addition — ответ на вопрос под сообщением: `add` (к заказу, который подбирают) или `new`.
-  /// 409 — заказ уже подобран, остался только новый.
+  /// POST /chat/kind — список это или вопрос: то же правило, по которому сервер создаст заказ.
+  Future<bool> isList(String text) async => asBool(asMap(await _api.post('/chat/kind', body: {'text': text}, requireSession: true))['list']);
+
+  /// POST /chat/messages/{id}/addition — ответ на вопрос под сообщением: `add` (к прежнему заказу), `new` или `cancel`.
+  /// 409 — курьер успел забрать заказ, остался только новый.
   Future<List<ChatMessage>> answerAddition(String messageId, String action) async => asList(
     asMap(
       await _api.post('/chat/messages/${Uri.encodeComponent(messageId)}/addition', body: {'action': action}, requireSession: true),

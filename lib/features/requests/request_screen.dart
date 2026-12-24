@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/api/api_client.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
+import '../../core/realtime/live_refresh.dart';
 import '../../core/realtime/realtime.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/models.dart';
@@ -32,7 +33,7 @@ class RequestScreen extends ConsumerStatefulWidget {
   ConsumerState<RequestScreen> createState() => _RequestScreenState();
 }
 
-class _RequestScreenState extends ConsumerState<RequestScreen> {
+class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh {
   ServiceRequest? _req;
   Object? _error;
   bool _loading = true;
@@ -60,6 +61,11 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  @override
+  void liveRefresh() {
+    if (!_cancelling) _load(silent: true);
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -138,6 +144,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen> {
       final m = next.value;
       if (m?.meta?.requestId == widget.id) _load(silent: true);
     });
+    ref.listen<int>(reconnectProvider, (_, _) => liveRefresh());
     ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
 
     final title = _req != null ? context.t('request.title', {'n': _req!.number}) : context.t('request.pageTitle');

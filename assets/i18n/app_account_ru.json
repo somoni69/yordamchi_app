@@ -40,8 +40,7 @@
     "contactTitle": "Кому и куда привезти",
     "name": "Имя",
     "phone": "Телефон",
-    "errName": "Напишите имя — хотя бы 2 буквы",
-    "errPhone": "Номер в формате +992 XX XXX XX XX"
+    "errName": "Напишите имя — хотя бы 2 буквы"
   },
   "checkout": {
     "otherAddress": "Другой адрес"
@@ -63,7 +62,6 @@
       "editProfile": "Изменить контакты",
       "phoneHint": "Телефон для связи. SMS-код не нужен.",
       "phoneVerified": "Номер входа подтверждён по SMS: {phone}.",
-      "phoneErr": "Номер в формате +992 XX XXX XX XX",
       "addAddress": "Добавить адрес",
       "editAddress": "Изменить адрес",
       "addressSaved": "Адрес сохранён",
@@ -131,7 +129,6 @@
         "selApproved": "Заказ №{n}",
         "selCancelled": "Заказ №{n} отменён",
         "selPicking": "Заказ №{n}: оператор обновляет товары",
-        "selEmpty": "В заказе не осталось товаров",
         "blankPrefilled": "Адрес и телефон подставлены из профиля",
         "blankChange": "Изменить"
       }

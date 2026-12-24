@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,15 +10,21 @@ import '../../core/api/delivery_prefs.dart';
 import '../../core/api/session.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
+import '../../core/location/location_service.dart';
+import '../../core/realtime/live_refresh.dart';
 import '../../core/realtime/realtime.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/customer.dart';
 import '../../data/models/order.dart';
 import '../../data/models/section.dart';
 import '../../data/repositories/lists_repo.dart';
+import '../../data/repositories/profile_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../chat/chat_controller.dart' show confirmedHereProvider;
+import '../orders/cancel_order.dart';
+import '../orders/delivery_time.dart';
+import '../orders/extra_card.dart';
 import '../orders/order_widgets.dart';
 import '../orders/orders_providers.dart';
 import 'product_chooser.dart';
@@ -92,6 +100,8 @@ OrderView mergeSelection(OrderView fresh, OrderView? old) {
     timeline: fresh.timeline,
     answer: fresh.answer ?? old.answer,
     answerLate: fresh.answerLate,
+    delivery: fresh.delivery,
+    extra: fresh.extra,
     can: fresh.can,
     courierName: fresh.courierName,
     courierPhone: fresh.courierPhone,
@@ -111,12 +121,11 @@ class SelectionScreen extends ConsumerStatefulWidget {
   ConsumerState<SelectionScreen> createState() => _SelectionScreenState();
 }
 
-class _SelectionScreenState extends ConsumerState<SelectionScreen> {
+class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefresh {
   final _scroll = ScrollController();
   final _formKey = GlobalKey();
   final _name = TextEditingController();
-  final _address = TextEditingController();
-  final _landmark = TextEditingController();
+  AddressDraft _addr = const AddressDraft();
   final _phone = TextEditingController(text: '+992 ');
   final _phone2 = TextEditingController();
   final _comment = TextEditingController();
@@ -146,13 +155,17 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
   void dispose() {
     _scroll.dispose();
     _name.dispose();
-    _address.dispose();
-    _landmark.dispose();
     _phone.dispose();
     _phone2.dispose();
     _comment.dispose();
     _phone2Focus.dispose();
     super.dispose();
+  }
+
+  /// Завершённые заказы уже не меняются.
+  @override
+  void liveRefresh() {
+    if (!_confirming && _busy.isEmpty && !(_s?.status.isFinished ?? false)) _load(silent: true);
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -188,18 +201,16 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
       final n = (s.contactName ?? '').trim().isNotEmpty ? s.contactName!.trim() : (profile?.name ?? prefs.name);
       if (n != null && n.isNotEmpty) _name.text = n;
     }
-    if (_address.text.trim().isEmpty) {
-      final def = s.savedAddresses.where((a) => a.isDefault).firstOrNull ?? s.savedAddresses.firstOrNull;
-      final a = s.address ?? def?.text ?? prefs.address;
-      if (a != null && a.isNotEmpty) _address.text = a;
-    }
-    // Ориентир — от того же адреса: к адресу заказа чужой не подставляем.
-    if (_landmark.text.trim().isEmpty && ((s.address ?? '').trim().isEmpty || (s.landmark ?? '').trim().isNotEmpty)) {
-      final def = s.savedAddresses.where((a) => a.isDefault).firstOrNull ?? s.savedAddresses.firstOrNull;
-      final lm = (s.landmark ?? '').trim().isNotEmpty
-          ? s.landmark!.trim()
-          : ((def?.landmark ?? '').trim().isNotEmpty ? def!.landmark!.trim() : prefs.landmark);
-      if (lm != null && lm.isNotEmpty) _landmark.text = lm;
+    // Введённое не затираем; иначе — адрес заказа целиком (с ориентиром и точкой), адрес профиля или последний с этого устройства.
+    if (_addr.text.trim().isEmpty && _addr.landmark.trim().isEmpty && !_addr.hasPoint) {
+      final def = preferredAddress(s.savedAddresses);
+      if ((s.address ?? '').trim().isNotEmpty) {
+        _addr = AddressDraft(text: s.address!.trim(), landmark: (s.landmark ?? '').trim(), point: _orderPoint(s));
+      } else if (def != null) {
+        _addr = AddressDraft(text: def.text, landmark: (def.landmark ?? '').trim());
+      } else {
+        _addr = AddressDraft(text: (prefs.address ?? '').trim(), landmark: (prefs.landmark ?? '').trim());
+      }
     }
     if (_phone.text.trim().length <= 5) {
       final p = (s.phone ?? '').isNotEmpty ? s.phone : (profile?.effectivePhone ?? prefs.phone);
@@ -209,16 +220,15 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
 
   List<Address> _addressOptions(OrderView s) => s.isOwner ? usableAddresses(s.savedAddresses) : const [];
 
-  /// У заказа есть точка на карте, и адрес в поле тот же — курьер доедет и без улицы.
-  bool _orderPointApplies(OrderView s) => s.lat != null && s.lng != null && _address.text.trim() == (s.address ?? '').trim();
+  GeoPoint? _orderPoint(OrderView s) => s.lat != null && s.lng != null ? GeoPoint(lat: s.lat!, lng: s.lng!) : null;
 
-  /// В заказе или профиле только город: просим дописать, пока клиент не изменил адрес.
-  bool _needsAddressFix(OrderView s) {
-    final text = _address.text.trim();
-    if (text.isEmpty || _errors.containsKey('address')) return false;
-    final known = (s.address ?? '').trim().isNotEmpty ? s.address!.trim() : (preferredAddress(s.savedAddresses)?.text.trim() ?? '');
-    return text == known && !isUsablePlace(text: text, landmark: _landmark.text, hasPoint: _orderPointApplies(s));
-  }
+  void _setAddress(OrderView s, AddressDraft d) => setState(() {
+    // точка заказа — от его адреса: написали другой — она уже не про него
+    final own = _orderPoint(s);
+    final stale = d.text != _addr.text && own != null && d.point?.lat == own.lat && d.point?.lng == own.lng;
+    _addr = stale ? d.copyWith(clearPoint: true) : d;
+    _errors = Map.of(_errors)..remove('address');
+  });
 
   String? _selectedAddressId(OrderView s) {
     final options = _addressOptions(s);
@@ -276,16 +286,17 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
     final savedId = s == null ? null : _selectedAddressId(s);
     final phoneRequired = s == null || !_isPhoneKnown(s);
     final e = validateCheckout(
-      address: _address.text,
+      address: _addr.text,
       phone: _phone.text,
       phone2: _phone2.text,
-      errAddress: context.t('checkout.errAddress'),
-      errPhone: context.t('checkout.errPhone'),
+      errAddress: context.t('address.errNeed'),
+      errPhone: phoneError(context, _phone.text) ?? '',
+      errPhone2: phoneError(context, _phone2.text),
       errVagueAddress: context.t('address.errVague'),
       hasSavedAddress: savedId != null,
       phoneRequired: phoneRequired,
-      landmark: _landmark.text,
-      hasPoint: s != null && _orderPointApplies(s),
+      landmark: _addr.landmark,
+      hasPoint: _addr.hasPoint,
     );
     setState(() => _errors = e);
     return e.isEmpty;
@@ -305,6 +316,9 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
     }
     final savedId = _selectedAddressId(s);
     final pickedSaved = savedId == null ? null : _addressOptions(s).where((a) => a.id == savedId).firstOrNull;
+    final typed = _addr.resolvedText(context);
+    final landmark = _addr.landmark.trim();
+    final confirmedLine = context.t('order.confirmedLine', {'n': s.number});
     setState(() {
       _confirming = true;
       _changes = null;
@@ -318,23 +332,29 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
         widget.token,
         name: _name.text.trim().isNotEmpty ? _name.text.trim() : null,
         addressId: savedId,
-        address: savedId == null ? _address.text : null,
-        landmark: savedId == null ? _landmark.text : null,
+        address: savedId == null ? typed : null,
+        landmark: savedId == null && landmark != typed ? landmark : null,
+        lat: savedId == null && _addr.hasPoint ? _addr.point!.lat : null,
+        lng: savedId == null && _addr.hasPoint ? _addr.point!.lng : null,
         phone: phoneValid(_phone.text) ? _phone.text : null,
         phone2: phoneValid(_phone2.text) ? _phone2.text : null,
         comment: _comment.text,
       );
       ok = true;
       if (!mounted) return;
-      await ref.read(deliveryPrefsProvider.notifier).save(
-        name: _name.text.trim().isNotEmpty ? _name.text.trim() : null,
-        address: pickedSaved?.text ?? (_address.text.trim().isNotEmpty ? _address.text.trim() : null),
-        landmark: pickedSaved?.landmark ?? (_landmark.text.trim().isNotEmpty ? _landmark.text.trim() : null),
-        phone: phoneValid(_phone.text) ? _phone.text : null,
-      );
+      await ref
+          .read(deliveryPrefsProvider.notifier)
+          .save(
+            name: _name.text.trim().isNotEmpty ? _name.text.trim() : null,
+            address: pickedSaved?.text ?? (_addr.text.trim().isNotEmpty ? _addr.text.trim() : null),
+            landmark: pickedSaved?.landmark ?? (landmark.isNotEmpty ? landmark : null),
+            phone: phoneValid(_phone.text) ? _phone.text : null,
+          );
       if (!mounted) return;
-      showToast(context, context.t('checkout.done'), tone: ToastTone.success);
+      showGlobalToast(confirmedLine, oneLine: true);
       ref.invalidate(myOrdersProvider);
+      // сервер записал адрес в профиль — показываем его сразу и на других экранах
+      unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
       // Владелец — на экран заказа; иначе подтверждение остаётся здесь.
       OrderView? fresh;
       try {
@@ -367,16 +387,15 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
       final e = next.value;
       if (e != null && e.id == _s?.id && !_confirming && _busy.isEmpty) _load(silent: true);
     });
+    ref.listen<int>(reconnectProvider, (_, _) => liveRefresh());
     ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
 
     final s = _s;
-    final reviewing = s != null && s.status == OrderStatus.awaitingClient;
+    final reviewing = s != null && s.status == OrderStatus.awaitingClient && s.activeItems.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(context.t('selection.pageTitle'))),
       body: _body(context),
-      bottomNavigationBar: reviewing
-          ? CheckoutBar(total: s.total, loading: _confirming, onConfirm: s.activeItems.isEmpty ? null : _confirm)
-          : null,
+      bottomNavigationBar: reviewing ? CheckoutBar(total: s.total, delivery: s.delivery, loading: _confirming, onConfirm: _confirm) : null,
     );
   }
 
@@ -406,7 +425,7 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
     }
     if (s == null) return const Center(child: CircularProgressIndicator());
     if (s.status != OrderStatus.awaitingClient) {
-      return SelectionStateView(selection: s, onRefresh: () => _load());
+      return SelectionStateView(selection: s, onRefresh: () => _load(), onChanged: _show);
     }
     return RefreshIndicator(
       color: AppColors.lapis,
@@ -432,11 +451,53 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
               onWriteOperator: () => context.push(AppRoutes.chat(orderId: s.isOwner ? s.id : null)),
             ),
             const SizedBox(height: 16),
-            KeyedSubtree(key: _formKey, child: _checkoutForm(context, s)),
+            if (s.activeItems.isNotEmpty) ...[
+              KeyedSubtree(key: _formKey, child: _checkoutForm(context, s)),
+              const SizedBox(height: 8),
+              Center(
+                child: AppButton(
+                  key: const ValueKey('sel-cancel-link'),
+                  label: context.t('order.cancel'),
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.md,
+                  onPressed: _confirming ? null : () => _cancel(s),
+                ),
+              ),
+            ] else
+              // убрали всё: подтверждать нечего — говорим, что можно сделать
+              SectionCard(
+                key: const ValueKey('selection-empty'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(context.t('selection.empty'), style: AppText.text(size: 15.5, height: 1.4)),
+                    const SizedBox(height: 14),
+                    AppButton(
+                      label: context.t('order.cancel'),
+                      icon: LucideIcons.circleX,
+                      variant: AppButtonVariant.danger,
+                      size: AppButtonSize.lg,
+                      expand: true,
+                      onPressed: () => _cancel(s),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
     );
+  }
+
+  /// Ответ сервера после действия клиента: фоновое обновление, начатое раньше, его не затрёт.
+  void _show(OrderView d) {
+    _seq++;
+    _apply(d);
+  }
+
+  Future<void> _cancel(OrderView s) async {
+    final d = await cancelOrderWithConfirm(context, ref, id: s.id, number: s.number, token: widget.token);
+    if (d != null && mounted) _show(d);
   }
 
   Widget _checkoutForm(BuildContext context, OrderView s) {
@@ -481,31 +542,12 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> {
           ),
           const SizedBox(height: 14),
           if (savedId == null) ...[
-            if (_needsAddressFix(s)) ...[
-              InfoBox.amber(key: const ValueKey('address-note'), icon: LucideIcons.mapPin, text: context.t('address.fixVague')),
-              const SizedBox(height: 10),
-            ],
-            AppTextField(
-              controller: _address,
-              label: context.t('checkout.address'),
-              hint: context.t('checkout.addressHint'),
+            AddressFields(
+              value: _addr,
+              onChanged: (d) => _setAddress(s, d),
+              showLabels: false,
               error: _errors['address'],
-              multiline: true,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 300,
-              autofillHints: const [AutofillHints.fullStreetAddress],
-              onChanged: (_) => setState(() => _errors = Map.of(_errors)..remove('address')),
-            ),
-            const SizedBox(height: 14),
-            AppTextField(
-              controller: _landmark,
-              label: context.t('checkout.landmark'),
-              labelNote: context.t('request.optional'),
-              onChanged: (_) => setState(() => _errors = Map.of(_errors)..remove('address')),
-              placeholder: context.t('checkout.landmarkPlaceholder'),
-              maxLength: 200,
-              textInputAction: TextInputAction.next,
+              enabled: !_confirming,
             ),
             const SizedBox(height: 14),
           ],
@@ -575,6 +617,7 @@ Map<String, String> validateCheckout({
   required String phone2,
   required String errAddress,
   required String errPhone,
+  String? errPhone2,
   String? errVagueAddress,
   bool hasSavedAddress = false,
   bool phoneRequired = true,
@@ -594,7 +637,7 @@ Map<String, String> validateCheckout({
   }
   final hasPhoneInput = phoneDigits(phone).length > 3;
   if ((phoneRequired || hasPhoneInput) && !phoneValid(phone)) e['phone'] = errPhone;
-  if (phoneDigits(phone2).length > 3 && !phoneValid(phone2)) e['phone2'] = errPhone;
+  if (phoneDigits(phone2).length > 3 && !phoneValid(phone2)) e['phone2'] = errPhone2 ?? errPhone;
   return e;
 }
 
@@ -657,13 +700,25 @@ class SelectionReview extends StatelessWidget {
         Text(context.t('selection.subtitle'), style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45)),
         if (changes != null) ...[const SizedBox(height: 16), _ChangesAlert(changes: changes!, lang: lang)],
         const SizedBox(height: 16),
+        // что клиент просил словами: видно, что просьбу не потеряли
+        if ((s.listComment ?? '').trim().isNotEmpty) ...[
+          SectionCard(
+            key: const ValueKey('sel-request'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(context.t('order.request'), style: AppText.text(size: 15, weight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(s.listComment!.trim(), style: AppText.text(size: 15, height: 1.4)),
+              ],
+            ),
+          ),
+          gap,
+        ],
         if (groups.length > 1)
           for (var gi = 0; gi < groups.length; gi++) ...[
             if (gi > 0) const SizedBox(height: 8),
-            SectionHeading(
-              iconKey: groups[gi].section?.icon,
-              name: groups[gi].section?.name ?? context.t('order.otherSection'),
-            ),
+            SectionHeading(iconKey: groups[gi].section?.icon, name: groups[gi].section?.name ?? context.t('order.otherSection')),
             const SizedBox(height: 10),
             for (final i in groups[gi].items) ...[cardOf(i), gap],
           ]
@@ -680,25 +735,28 @@ class SelectionReview extends StatelessWidget {
           loading: busyIds.contains('__add__'),
           onPressed: onAdd,
         ),
-        const SizedBox(height: 16),
-        SectionCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TotalsBlock(
-                itemsTotal: s.itemsTotal,
-                deliveryFee: s.deliveryFee,
-                needsTruck: s.needsTruck,
-                truckFee: s.truckFee,
-                total: s.total,
-                totalSize: 24,
-                notes: [
-                  if (s.hasWeighted) ReceiptNote(icon: LucideIcons.scale, text: context.t('order.weightPending'), color: AppColors.amber),
-                ],
-              ),
-            ],
+        if (active.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TotalsBlock(
+                  itemsTotal: s.itemsTotal,
+                  deliveryFee: s.deliveryFee,
+                  needsTruck: s.needsTruck,
+                  truckFee: s.truckFee,
+                  total: s.total,
+                  totalSize: 24,
+                  notes: [
+                    if (s.hasWeighted) ReceiptNote(icon: LucideIcons.scale, text: context.t('order.weightPending'), color: AppColors.amber),
+                  ],
+                ),
+                DeliveryTimeView(plan: s.delivery, padding: const EdgeInsets.only(top: 12)),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -769,9 +827,10 @@ class _ChangesAlert extends StatelessWidget {
 
 /// Нижняя панель: «К оплате» + сумма и кнопка подтверждения.
 class CheckoutBar extends StatelessWidget {
-  const CheckoutBar({super.key, required this.total, this.onConfirm, this.loading = false});
+  const CheckoutBar({super.key, required this.total, this.delivery, this.onConfirm, this.loading = false});
 
   final double total;
+  final DeliveryPlan? delivery;
   final VoidCallback? onConfirm;
   final bool loading;
 
@@ -804,6 +863,7 @@ class CheckoutBar extends StatelessWidget {
                         style: tabular(AppText.display(size: 20, weight: FontWeight.w700)),
                       ),
                     ),
+                    if (delivery?.eta(DateTime.now())?.at != null) DeliveryTimeView(plan: delivery, style: DeliveryTimeStyle.small),
                   ],
                 ),
               ),
@@ -832,9 +892,12 @@ class CheckoutBar extends StatelessWidget {
 
 /// Подборка не ждёт клиента: отменена / обновляется оператором / подтверждена.
 class SelectionStateView extends StatelessWidget {
-  const SelectionStateView({super.key, required this.selection, this.onRefresh});
+  const SelectionStateView({super.key, required this.selection, this.onRefresh, this.onChanged});
 
   final OrderView selection;
+
+  /// Клиент ответил на новую сумму после дописанных товаров.
+  final ValueChanged<OrderView>? onChanged;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -861,6 +924,8 @@ class SelectionStateView extends StatelessWidget {
               style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45),
             ),
           ],
+          DeliveryTimeView(plan: s.delivery, style: DeliveryTimeStyle.center, padding: const EdgeInsets.only(top: 12)),
+          if (s.extra != null && onChanged != null) ...[const SizedBox(height: 20), ExtraCard(order: s, onChanged: onChanged!)],
           const SizedBox(height: 24),
           ButtonStack(
             children: [

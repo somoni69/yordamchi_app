@@ -258,7 +258,7 @@ class _RequestFormState extends ConsumerState<RequestForm> {
       errAddress: context.t('request.addressErr'),
       errVagueAddress: context.t('address.errVague'),
       errName: context.t('request.nameErr'),
-      errPhone: context.t('request.phoneErr'),
+      errPhone: phoneError(context, _phone.text) ?? '',
       hasPoint: _point != null,
       landmark: _landmark.text,
     );
@@ -811,10 +811,10 @@ class _AddPhotoTile extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: SizedBox(
-            width: 80,
+            width: 108,
             height: 80,
             child: Padding(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

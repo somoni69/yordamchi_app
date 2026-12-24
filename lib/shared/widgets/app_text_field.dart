@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format/format.dart';
+import '../../core/i18n/i18n.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Поле ввода: подпись сверху (14/500 ink2, отступ 6), подсказка/ошибка снизу (13).
@@ -149,14 +150,20 @@ class AppTextField extends StatelessWidget {
   }
 }
 
+/// Что не так с номером: «Не хватает 4 цифр…» или «Лишние цифры…»; верный номер — null.
+String? phoneError(BuildContext context, String masked) {
+  final missing = phoneMissing(masked);
+  if (missing == 0) return null;
+  return missing > 0 ? context.t('common.phoneShort', {'count': missing}) : context.t('common.phoneLong');
+}
+
 /// Маска телефона «+992 XX XXX XX XX» для TextField (код страны не стирается).
 class PhoneInputFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
-    final masked = digits.length <= 3 && !digits.startsWith('992') && newValue.text.length < oldValue.text.length
-        ? '+992 '
-        : phoneMask(newValue.text);
+    // стирают дальше кода страны: сам код остаётся, а не превращается в первые цифры номера
+    final erasing = newValue.text.length < oldValue.text.length;
+    final masked = newValue.text.trim().isEmpty || (erasing && '+992 '.startsWith(newValue.text)) ? '+992 ' : phoneMask(newValue.text);
     final text = masked == '+992' ? '+992 ' : masked;
     return TextEditingValue(
       text: text,

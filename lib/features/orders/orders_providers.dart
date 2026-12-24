@@ -36,13 +36,9 @@ final myOrdersProvider = FutureProvider.autoDispose<List<OrderListItem>>((ref) a
 /// Самый новый заказ. Обновлять — через [myOrdersProvider].
 final lastOrderProvider = FutureProvider.autoDispose<OrderListItem?>((ref) async => (await ref.watch(myOrdersProvider.future)).firstOrNull);
 
-/// Важнее всего то, что ждёт клиента (подтвердить товары), потом курьер в пути, потом самый новый заказ.
+/// Важнее всего то, что ждёт клиента (подтвердить товары или новую сумму), потом курьер в пути, потом самый новый заказ.
 List<OrderListItem> activeOrdersByUrgency(List<OrderListItem> orders) {
-  int rank(OrderListItem o) => switch (o.status) {
-    OrderStatus.awaitingClient => 0,
-    OrderStatus.withCourier => 1,
-    _ => 2,
-  };
+  int rank(OrderListItem o) => o.waitsClient ? 0 : (o.status == OrderStatus.withCourier ? 1 : 2);
   final active = orders.where((o) => o.status.isActive).toList();
   return [
     for (var r = 0; r <= 2; r++) ...active.where((o) => rank(o) == r),

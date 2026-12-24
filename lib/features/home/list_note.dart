@@ -170,17 +170,6 @@ class _ListNoteState extends ConsumerState<ListNote> {
 
   void _persistDraft(String value) => ref.read(listDraftProvider.notifier).setText(value);
 
-  /// Заказ клиента, который ещё подбирают. Не узнали — не спрашиваем: список важнее вопроса.
-  Future<OrderListItem?> _pickingOrder() async {
-    if (!ref.read(hasSessionProvider)) return null;
-    try {
-      final page = await ref.read(listsRepoProvider).orders(page: 1);
-      return page.items.where((o) => o.status.isCollecting).firstOrNull;
-    } catch (_) {
-      return null;
-    }
-  }
-
   @override
   void dispose() {
     _recordTimer?.cancel();
@@ -353,21 +342,21 @@ class _ListNoteState extends ConsumerState<ListNote> {
     final isQuestion = text.isNotEmpty && _photos.isEmpty && isQuestionLine(text);
     final sendViaChat = widget.sendViaChat && widget.onSent == null;
 
-    // Прошлый заказ ещё подбирают: добавить товары к нему (доставка одна) или оформить новый.
-    OrderListItem? addTo;
+    // Прежний заказ не доставлен: добавить товары к нему (доставка одна) или оформить новый.
+    OpenOrder? addTo;
+    var newOrder = false;
     if (sendViaChat && !isQuestion && (text.isNotEmpty || _photos.isNotEmpty)) {
       setState(() => _busy = true);
-      final picking = await _pickingOrder();
+      final open = await fetchOpenOrder(ref);
       if (!mounted) return;
       setState(() => _busy = false);
-      if (picking != null) {
-        final choice = await showAdditionSheet(context, number: picking.number);
-        if (choice == null || !mounted) {
-          if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
-          return;
-        }
-        if (choice == AdditionChoice.add) addTo = picking;
+      final answer = await askOpenOrder(context, open);
+      if (answer == null || !mounted) {
+        if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
+        return;
       }
+      addTo = answer.addTo;
+      newOrder = answer.newOrder;
     }
 
     var d = _deliveryOverride;
@@ -454,6 +443,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
             lat: chosenId == null ? lat : null,
             lng: chosenId == null ? lng : null,
             repeatOfId: repeatOfId,
+            newOrder: newOrder,
           );
           if (!mounted) return;
           _clearNote();
@@ -912,7 +902,7 @@ class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
     String? pe;
     String? ae;
     if (name.isNotEmpty && name.length < 2) ne = context.t('blank.errName');
-    if (phone.replaceAll(RegExp(r'\D'), '').length > 3 && !phoneValid(phone)) pe = context.t('blank.errPhone');
+    if (phone.replaceAll(RegExp(r'\D'), '').length > 3 && !phoneValid(phone)) pe = phoneError(context, phone);
     if (_selectedId == null) {
       ae = _draft.validate(context, requireCustomLabel: false);
     }

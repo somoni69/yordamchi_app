@@ -155,6 +155,7 @@ class FakeListsRepo extends ListsRepo {
     double? lng,
     String? addToOrderId,
     String? repeatOfId,
+    bool newOrder = false,
   }) async {
     sent.add(text);
     return OrderView.fromJson({...sampleSelectionJson(status: 'LIST_RECEIVED'), 'id': 'new1'});
@@ -335,7 +336,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(t('app.flow.selection.confirm')));
       await tester.pumpAndSettle();
-      expect(find.text(t('checkout.errPhone')), findsOneWidget);
+      expect(find.text('Не хватает 9 цифр. Пример: 90 123 45 67'), findsOneWidget);
       expect(find.text(t('app.flow.selection.checkForm')), findsOneWidget);
     });
 
@@ -566,7 +567,7 @@ void main() {
       expect(find.text('Сабзавот ва мева'), findsOneWidget);
       expect(find.text('Ноки тару тоза'), findsOneWidget);
       expect(find.text('Нони тандирӣ'), findsOneWidget);
-      expect(find.text('Себи сурх, Ҳисор'), findsOneWidget);
+      expect(find.text('Себи сурх, Ҳисор'), findsNothing); // меньше 4 товаров со скидкой — блока «Скидки» нет
       expect(find.text('Мева ва сабзавоти тару тоза'), findsOneWidget);
       expect(find.text(tg.t('chat.how.s3')), findsOneWidget);
       expect(tester.takeException(), isNull);

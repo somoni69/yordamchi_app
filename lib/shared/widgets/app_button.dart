@@ -112,7 +112,8 @@ class AppButton extends StatelessWidget {
         _buttonIcon(icon!, variant, spec.icon, c.fg),
       if (loading || icon != null) SizedBox(width: icon != null && _filled(variant) && Art.forIcon(icon!) != null ? 12 : 10),
       Flexible(
-        child: Text(label, style: textStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        // Кнопка на всю ширину переносит длинную подпись («Новый заказ, доставка ещё 15 сом.») на вторую строку.
+        child: Text(label, style: textStyle, textAlign: TextAlign.center, maxLines: expand ? 2 : 1, overflow: TextOverflow.ellipsis),
       ),
       if (trailingIcon != null) ...[const SizedBox(width: 8), Icon(trailingIcon, size: spec.icon, color: c.fg)],
     ];
@@ -121,7 +122,7 @@ class AppButton extends StatelessWidget {
     Widget content = ConstrainedBox(
       constraints: BoxConstraints(minHeight: isLink ? 0 : spec.height, minWidth: isLink ? 0 : spec.height),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: isLink ? 4 : spec.padH, vertical: isLink ? 6 : 0),
+        padding: EdgeInsets.symmetric(horizontal: isLink ? 4 : spec.padH, vertical: isLink ? 6 : (expand ? 4 : 0)),
         child: Row(
           mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,

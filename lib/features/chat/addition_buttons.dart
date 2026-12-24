@@ -6,17 +6,23 @@ import '../../core/api/api_client.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/chat.dart';
+import '../../data/models/order.dart';
 import '../../shared/widgets/widgets.dart';
 import '../orders/addition_sheet.dart';
 import '../orders/orders_providers.dart';
 import 'chat_controller.dart';
 
-/// Под сообщением клиента с товарами, пока его заказ подбирают: «Добавить к заказу №…» или «Новый заказ».
+/// Под сообщением клиента с товарами, пока прежний заказ не доставлен: «Добавить к заказу №…» или «Новый заказ»;
+/// курьер уже едет — «Сделать новый заказ» или «Отмена».
 /// После ответа — ссылка на заказ, куда товары попали.
 class AdditionButtons extends ConsumerStatefulWidget {
-  const AdditionButtons({super.key, required this.message, this.onOpenOrder});
+  const AdditionButtons({super.key, required this.message, this.cancelled = false, this.deliveryFee, this.onOpenOrder});
 
   final ChatMessage message;
+
+  /// Заказ, к которому хотели добавить, отменён.
+  final bool cancelled;
+  final double? deliveryFee;
   final ValueChanged<String>? onOpenOrder;
 
   @override
@@ -52,6 +58,16 @@ class _AdditionButtonsState extends ConsumerState<AdditionButtons> {
         onPressed: widget.onOpenOrder == null ? null : () => widget.onOpenOrder!(id),
       );
     }
+    if (m.state == 'dismissed') {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+        child: Text(context.t('addition.dismissed'), style: AppText.text(size: 13, color: AppColors.ink2)),
+      );
+    }
+    // заказа уже нет: отменён или доставлен — остаётся только новый
+    final gone = widget.cancelled || (!m.canAdd && m.mode != AdditionMode.courier);
+    final texts = additionTexts(context, m.mode, n, widget.deliveryFee);
+    final add = gone ? null : texts.add;
     final busy = _sending != null || m.state == 'working';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
@@ -63,13 +79,13 @@ class _AdditionButtonsState extends ConsumerState<AdditionButtons> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              context.t(m.canAdd ? 'addition.ask' : 'addition.closed', {'n': n}),
+              gone ? context.t(widget.cancelled ? 'addition.cancelled' : 'addition.closed', {'n': n}) : '${texts.title}. ${texts.text}',
               style: AppText.text(size: 15, color: AppColors.ink, height: 1.4),
             ),
             const SizedBox(height: 12),
-            if (m.canAdd) ...[
+            if (add != null) ...[
               AppButton(
-                label: context.t('addition.add', {'n': n}),
+                label: add,
                 size: AppButtonSize.md,
                 expand: true,
                 loading: _sending == AdditionChoice.add,
@@ -78,13 +94,24 @@ class _AdditionButtonsState extends ConsumerState<AdditionButtons> {
               const SizedBox(height: 8),
             ],
             AppButton(
-              label: context.t('addition.new'),
-              variant: AppButtonVariant.outline,
+              label: gone ? context.t('addition.new') : texts.fresh,
+              variant: add != null ? AppButtonVariant.outline : AppButtonVariant.primary,
               size: AppButtonSize.md,
               expand: true,
               loading: _sending == AdditionChoice.newOrder,
               onPressed: busy ? null : () => _answer(AdditionChoice.newOrder),
             ),
+            if (!gone && add == null) ...[
+              const SizedBox(height: 8),
+              AppButton(
+                label: context.t('common.cancel'),
+                variant: AppButtonVariant.outline,
+                size: AppButtonSize.md,
+                expand: true,
+                loading: _sending == AdditionChoice.dismiss,
+                onPressed: busy ? null : () => _answer(AdditionChoice.dismiss),
+              ),
+            ],
           ],
         ),
       ),

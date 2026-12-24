@@ -16,6 +16,8 @@ import '../../data/models/models.dart';
 import '../../data/repositories/repositories.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
+import '../chat/chat_controller.dart';
+import '../orders/addition_sheet.dart';
 import '../orders/order_widgets.dart';
 import '../orders/orders_providers.dart';
 import 'cart_controller.dart';
@@ -57,6 +59,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   AddressDraft _addressDraft = const AddressDraft();
   Map<String, String> _errors = const {};
   bool _busy = false;
+
+  /// Ответили «Новый заказ», но форма не заполнена: после исправления второй раз не спрашиваем.
+  bool _wantsNew = false;
 
   @override
   void initState() {
@@ -126,7 +131,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       phone: _phone.text,
       address: _addressDraft.text,
       errName: context.t('cart.errName'),
-      errPhone: context.t('checkout.errPhone'),
+      errPhone: phoneError(context, _phone.text) ?? '',
       errAddress: context.t('address.errNeed'),
       hasSavedAddress: true, // проверяем новый адрес ниже через AddressDraft.validate (улица / ориентир / точка)
       hasGeoPoint: _addressDraft.hasPoint,
@@ -144,10 +149,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final items = cart.items;
     if (items.isEmpty || _busy) return;
     FocusScope.of(context).unfocus();
+    // Прежний заказ не доставлен: к нему (имя, телефон и адрес там уже есть, доставка одна) или новый — как у списка.
+    if (!_wantsNew) {
+      setState(() => _busy = true);
+      final open = await fetchOpenOrder(ref);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final answer = await askOpenOrder(context, open);
+      if (!mounted || answer == null) return;
+      if (answer.addTo != null) return _addTo(answer.addTo!);
+      _wantsNew = answer.newOrder;
+    }
+    if (!mounted) return;
     if (!_validate()) {
       showToast(context, context.t('app.flow.selection.checkForm'), tone: ToastTone.error);
       final ctx = _formKey.currentContext;
-      if (ctx != null) {
+      if (ctx != null && ctx.mounted) {
         Scrollable.ensureVisible(ctx, duration: AppMotion.slow, curve: AppMotion.curve, alignment: 0.05);
       }
       return;
@@ -172,7 +189,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         lat: newLat,
         lng: newLng,
         comment: _comment.text,
+        newOrder: _wantsNew,
       );
+      _wantsNew = false;
       if (!mounted) return;
       await ref.read(deliveryPrefsProvider.notifier).save(
         name: _name.text,
@@ -181,18 +200,46 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         landmark: chosenAddr?.landmark ?? newLandmark,
       );
       if (!mounted) return;
-      hideToast(context); // «Вернуть» после оформления добавило бы товар в пустую корзину
-      cart.clear(sync: false); // сервер очищает корзину сам
-      _comment.clear();
-      ref.invalidate(myOrdersProvider);
+      _sent();
       unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
-      setState(() => _busy = false);
       context.go(AppRoutes.order(order.id));
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      showToast(context, '${context.t('cart.submitError')}: ${errorText(e)}', tone: ToastTone.error);
+      _failed(e);
     }
+  }
+
+  Future<void> _addTo(OpenOrder open) async {
+    setState(() => _busy = true);
+    try {
+      final order = await ref
+          .read(listsRepoProvider)
+          .orderFromCart(ref.read(cartProvider.notifier).items, addToOrderId: open.id, comment: _comment.text);
+      if (!mounted) return;
+      _sent();
+      // заказ ждёт подтверждения, цены известны — клиент сразу проверяет и подтверждает его
+      context.go(AppRoutes.order(order.id));
+      if (order.status == OrderStatus.awaitingClient) unawaited(context.push(AppRoutes.selection(order.token)));
+    } catch (e) {
+      _failed(e);
+    }
+  }
+
+  /// Товары ушли: корзина пуста, прежние данные о заказах устарели.
+  void _sent() {
+    hideToast(context); // «Вернуть» после оформления добавило бы товар в пустую корзину
+    ref.read(cartProvider.notifier).clear(sync: false); // сервер очищает корзину сам
+    _comment.clear();
+    ref.invalidate(myOrdersProvider);
+    ref.invalidate(chatControllerProvider);
+    setState(() => _busy = false);
+  }
+
+  void _failed(Object e) {
+    if (!mounted) return;
+    // заказ мог уйти дальше — в следующий раз спросим о том, что с ним сейчас
+    _wantsNew = false;
+    setState(() => _busy = false);
+    showToast(context, '${context.t('cart.submitError')}: ${errorText(e)}', tone: ToastTone.error);
   }
 
   Future<void> _confirmClear() async {
@@ -477,7 +524,7 @@ class _SummaryAndCheckout extends StatelessWidget {
 }
 
 /// Сколько после удаления можно «Вернуть».
-const Duration kCartUndoDuration = Duration(seconds: 5);
+const Duration kCartUndoDuration = Duration(seconds: 10);
 
 /// Позиция корзины: фото, название, цена/ед., старая цена, степпер (0,5 для весовых и м²/м³/т/м), сумма, удаление.
 class CartLineTile extends ConsumerWidget {

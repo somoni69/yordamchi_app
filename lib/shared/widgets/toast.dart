@@ -20,7 +20,7 @@ SnackBar _snack(String message, ToastTone tone, {String? actionLabel, VoidCallba
       children: [
         if (icon != null) ...[BrandIcon(icon, size: 18, color: color), const SizedBox(width: 10)],
         Expanded(
-          child: Text(message, maxLines: oneLine ? 1 : null, overflow: oneLine ? TextOverflow.ellipsis : null),
+          child: Text(message, style: oneLine ? const TextStyle(height: 1.3) : null),
         ),
       ],
     ),
@@ -30,6 +30,8 @@ SnackBar _snack(String message, ToastTone tone, {String? actionLabel, VoidCallba
     action: actionLabel == null || onAction == null
         ? null
         : SnackBarAction(label: actionLabel, textColor: AppColors.apricot, onPressed: onAction),
+    // до двух строк и не выше 64 px
+    padding: oneLine ? const EdgeInsets.only(left: 16) : null,
     showCloseIcon: oneLine,
     closeIconColor: AppColors.paper,
     margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -54,7 +56,7 @@ void showToast(
 /// Убрать показанный тост (например «Вернуть», когда возвращать уже некуда).
 void hideToast(BuildContext context) => (ScaffoldMessenger.maybeOf(context) ?? rootScaffoldMessengerKey.currentState)?.hideCurrentSnackBar();
 
-/// Тост без BuildContext. [oneLine] — короткая строка с крестиком («Список №… принят»).
+/// Тост без BuildContext. [oneLine] — коротко, с крестиком, без обрезки («Список №… принят»).
 void showGlobalToast(String message, {ToastTone tone = ToastTone.neutral, bool oneLine = false}) {
   rootScaffoldMessengerKey.currentState
     ?..hideCurrentSnackBar()

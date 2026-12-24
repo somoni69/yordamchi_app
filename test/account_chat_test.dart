@@ -159,6 +159,8 @@ class _FakeInlineListsRepo extends ListsRepo {
     String? phone,
     String? phone2,
     String? comment,
+    double? lat,
+    double? lng,
   }) async {
     confirmCalls++;
     confirmedAddressId = addressId;
@@ -538,6 +540,7 @@ class _StartListsRepo extends ListsRepo {
     double? lng,
     String? addToOrderId,
     String? repeatOfId,
+    bool newOrder = false,
   }) async {
     sentText = text;
     sentName = name;

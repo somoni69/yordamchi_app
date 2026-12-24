@@ -221,7 +221,7 @@ void main() {
     expect(find.text('Такрор кардан'), findsOneWidget);
   });
 
-  testWidgets('Cart: removed line can be returned to its place for 5 seconds', (tester) async {
+  testWidgets('Cart: removed line can be returned to its place for 10 seconds', (tester) async {
     useNarrowPhone(tester, height: 1600);
     final env = await TestEnv.create();
     await tester.pumpWidget(
@@ -253,6 +253,8 @@ void main() {
     await tester.tap(find.byTooltip('Удалить из корзины').first);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Вернуть'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text('Вернуть'), findsNothing);
     expect(lines(), ['p2:1']);

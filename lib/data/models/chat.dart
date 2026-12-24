@@ -1,5 +1,6 @@
 import 'customer.dart';
 import 'json.dart';
+import 'order.dart';
 import 'service_request.dart';
 import 'settings.dart';
 
@@ -26,6 +27,9 @@ class ChatAttachment {
   );
 }
 
+/// Заказ в кнопке «Отменить заказ №…».
+typedef OrderRef = ({String id, int number});
+
 class ChatMeta {
   const ChatMeta({
     this.kind,
@@ -47,6 +51,11 @@ class ChatMeta {
     this.canAdd = true,
     this.resultOrderId,
     this.resultOrderNumber,
+    this.mode = AdditionMode.picking,
+    this.byClient = false,
+    this.orderCancelled,
+    this.orders = const [],
+    this.sentAt,
   });
 
   /// selection | address | status | autoreply | addition | ...
@@ -67,9 +76,10 @@ class ChatMeta {
   final String? mapUrl;
 
   /// Автоответ (`kind == 'autoreply'`): `accepted` — список принят, `added` — товары добавлены к заказу.
+  /// `confirmed` — «Заказ подтверждён» (`kind == 'status'`).
   final String? event;
 
-  /// Клиент прислал товары, а заказ ещё подбирают (`kind == 'addition'`): pending | working | added | new.
+  /// Клиент прислал товары, а заказ ещё подбирают (`kind == 'addition'`): pending | working | added | new | dismissed.
   final String? state;
   final int? orderNumber;
 
@@ -80,10 +90,27 @@ class ChatMeta {
   final String? resultOrderId;
   final int? resultOrderNumber;
 
+  /// Где сейчас заказ, к которому хотят добавить товары.
+  final AdditionMode mode;
+
+  /// Заказ отменил сам клиент (`status == 'CANCELLED'`).
+  final bool byClient;
+
+  /// Заказ, о котором сообщение, уже отменён; false — отменяли, но вернули в работу; null — неизвестно.
+  final bool? orderCancelled;
+
+  /// Клиент просит отменить (`kind == 'cancel'`): заказы, которые ещё можно отменить.
+  final List<OrderRef> orders;
+
+  /// Новая сумма после дописанных товаров (`kind == 'extra'`): когда её прислали.
+  final DateTime? sentAt;
+
+  bool get isCancelledByClient => byClient && status == 'CANCELLED' && (orderId ?? '').isNotEmpty;
+  bool get isExtra => kind == 'extra' && (token ?? '').isNotEmpty;
+
   bool get isAddition => kind == 'addition' && (orderId ?? '').isNotEmpty;
 
-  /// Новый статус заказа «подтверждён» (`kind == 'status'`).
-  bool get isConfirmedStatus => kind == 'status' && status == 'CONFIRMED';
+  bool get isConfirmed => event == 'confirmed';
 
   bool get isSelection => kind == 'selection' && token != null && token!.isNotEmpty;
   bool get isAddress => kind == 'address' && (address ?? '').isNotEmpty;
@@ -109,6 +136,11 @@ class ChatMeta {
     canAdd: asBool(j['canAdd'], true),
     resultOrderId: asStringOrNull(j['resultOrderId']),
     resultOrderNumber: asIntOrNull(j['resultOrderNumber']),
+    mode: AdditionMode.fromApi(j['mode']),
+    byClient: asBool(j['byClient']),
+    orderCancelled: j['orderCancelled'] == null ? null : asBool(j['orderCancelled']),
+    orders: asList(j['orders'], (o) => (id: asString(o['id']), number: asInt(o['number']))),
+    sentAt: asDate(j['sentAt']),
   );
 }
 
@@ -204,6 +236,8 @@ class ChatState {
     this.messages = const [],
     this.addressHelp,
     this.work,
+    this.waiting,
+    this.deliveryFee,
   });
 
   final bool started;
@@ -221,6 +255,12 @@ class ChatState {
   final String? addressHelp;
   final WorkStatus? work;
 
+  /// Обращение клиента ещё открыто у оператора (null — старый API).
+  final bool? waiting;
+
+  /// Цена ещё одной доставки.
+  final double? deliveryFee;
+
   ChatState copyWith({
     bool? started,
     bool? needsOnboarding,
@@ -232,6 +272,7 @@ class ChatState {
     List<ChatMessage>? messages,
     String? addressHelp,
     WorkStatus? work,
+    bool? waiting,
   }) => ChatState(
     started: started ?? this.started,
     needsOnboarding: needsOnboarding ?? this.needsOnboarding,
@@ -243,6 +284,8 @@ class ChatState {
     messages: messages ?? this.messages,
     addressHelp: addressHelp ?? this.addressHelp,
     work: work ?? this.work,
+    waiting: waiting ?? this.waiting,
+    deliveryFee: deliveryFee,
   );
 
   factory ChatState.fromJson(Json j) {
@@ -259,8 +302,34 @@ class ChatState {
       messages: asList(j['messages'], ChatMessage.fromJson),
       addressHelp: asStringOrNull(j['addressHelp']),
       work: asMapOrNull(j['work']) == null ? null : WorkStatus.fromJson(asMap(j['work'])),
+      waiting: j['waiting'] == null ? null : asBool(j['waiting']),
+      deliveryFee: asDoubleOrNull(j['deliveryFee']),
     );
   }
+}
+
+/// Отменённые заказы, о которых есть сообщения: их прежние «Список принят» и «Подтверждён» уже неправда.
+Set<String> cancelledOrders(List<ChatMessage> messages) {
+  final ids = <String>{};
+  for (final m in messages) {
+    final meta = m.meta;
+    final id = meta?.orderId ?? '';
+    if (meta == null || id.isEmpty) continue;
+    if (meta.orderCancelled == true || (meta.status == 'CANCELLED' && meta.orderCancelled != false)) {
+      ids.add(id);
+    } else if (meta.status != null || meta.kind == 'selection') {
+      ids.remove(id); // после отмены пришёл новый статус или подборка — заказ вернули в работу
+    }
+  }
+  return ids;
+}
+
+/// Вопрос или сообщение клиента (не список), на которое оператор ещё не ответил; -1 — такого нет.
+int unansweredIndex(List<ChatMessage> messages) {
+  final i = messages.lastIndexWhere((m) => m.isMine);
+  if (i < 0 || (messages[i].orderId ?? '').isNotEmpty || messages[i].meta?.kind == 'addition') return -1;
+  final answered = messages.skip(i + 1).any((m) => m.author == 'STAFF' || m.meta?.kind == 'autoreply' || m.meta?.status == 'CANCELLED');
+  return answered ? -1 : i;
 }
 
 /// POST /chat/messages → `{kind:"list", orderId, messages}` | `{kind:"message", messages}` |

@@ -160,3 +160,14 @@ No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not lo
 - `POST /chat/messages` answers `{kind: ask}` instead of creating a second order **only for `X-Client-Platform: web`**. For the app it still creates a new order.
 - Autoreply `meta.event`: `accepted` | `added`, with `number`.
 - OrderView: `picking`, `cancelledByClient`; items: `qtyUnclear`. Request view: `answerText`, `answerLate`, `cancelledByClient`.
+
+## Additions 23-24.12.2026 (reviews 5-7)
+
+- `GET /orders/open` → `{order: {id, number, token, status, mode, fee} | null}`, `mode`: picking | awaiting | assembling | courier.
+- `POST /lists` and `POST /orders/cart` take `addToOrderId` or `newOrder: true`. For the web a second order without either gives 409 `OPEN_ORDER`; the app is not checked, so it asks itself.
+- `POST /chat/kind` `{text}` → `{list}`: will this text become an order.
+- `POST /chat/messages/{id}/addition` also takes `action: cancel` (`state: dismissed`).
+- `POST /selections/{token}/extra` `{action: confirm|decline, total}`; 409 `PRICES_CHANGED` with the new `order`.
+- `POST /selections/{token}/confirm` also takes `lat`, `lng`.
+- OrderView: `deliverAt`, `deliverInMin`, `extra {state: picking|sent, sentAt, items, rest, added, total}`; list rows: `deliverAt`, `deliverInMin`, `extra`.
+- Chat: state `waiting`, `deliveryFee`; meta `kind: extra` (`token`, `sentAt`), `kind: cancel` (`orders`, web only), `byClient`, `orderCancelled`, `event: confirmed`.

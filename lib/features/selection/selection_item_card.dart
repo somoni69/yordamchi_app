@@ -351,10 +351,9 @@ class RemovedItemsBlock extends StatelessWidget {
                   Expanded(
                     child: Text(
                       i.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: AppText.text(
                         size: 15,
+                        height: 1.3,
                         color: AppColors.ink3,
                       ).copyWith(decoration: TextDecoration.lineThrough, decorationColor: AppColors.ink3),
                     ),

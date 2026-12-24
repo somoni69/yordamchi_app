@@ -57,7 +57,32 @@ List<ChatMessage> mergeChatMessages(List<ChatMessage> a, List<ChatMessage> b) {
 }
 
 /// Состояние чата: GET /chat, start, send (текст/фото/голосовое), ответ «добавить или новый»; живые сообщения из сокета (`chat:message`).
+/// Экран перечитывает переписку через [refresh]; ответ, запрошенный раньше, не стирает сообщение, пришедшее позже по сокету.
 class ChatController extends AsyncNotifier<ChatState> {
+  /// Сообщения не из GET /chat: по сокету и в ответ на отправку.
+  final List<({int at, ChatMessage message})> _arrived = [];
+  static const _keep = 100;
+
+  int get _now => DateTime.now().microsecondsSinceEpoch;
+
+  Future<ChatState> _fetch() async {
+    final asked = _now;
+    final s = await ref.read(chatRepoProvider).get();
+    final later = [for (final a in _arrived) if (a.at >= asked) a.message];
+    return later.isEmpty ? s : s.copyWith(messages: mergeChatMessages(s.messages, later));
+  }
+
+  /// Тихо сверить переписку с сервером: сокет на телефоне может замолчать незаметно.
+  Future<void> refresh() async {
+    if (!state.hasValue || state.isLoading) return;
+    try {
+      final s = await _fetch();
+      if (ref.mounted) state = AsyncData(s);
+    } catch (_) {
+      // фоновая проверка не удалась — остаётся то, что на экране
+    }
+  }
+
   @override
   Future<ChatState> build() async {
     ref.listen<AsyncValue<ChatMessage>>(chatMessageStreamProvider, (_, next) {
@@ -66,10 +91,13 @@ class ChatController extends AsyncNotifier<ChatState> {
       // Исключение — карточка «Адрес найден» (meta.kind == 'address').
       if (m != null && (m.meta?.isRequest != true || m.meta?.isAddress == true)) _merge([m]);
     });
-    return ref.read(chatRepoProvider).get();
+    return _fetch();
   }
 
   void _merge(List<ChatMessage> add) {
+    final at = _now;
+    _arrived.addAll([for (final m in add) (at: at, message: m)]);
+    if (_arrived.length > _keep) _arrived.removeRange(0, _arrived.length - _keep);
     final s = state.value;
     if (s == null || add.isEmpty) return;
     state = AsyncData(s.copyWith(messages: mergeChatMessages(s.messages, add)));
@@ -92,6 +120,8 @@ class ChatController extends AsyncNotifier<ChatState> {
         messages: mergeChatMessages(prev?.messages ?? const [], s.messages),
         addressHelp: s.addressHelp ?? prev?.addressHelp,
         work: s.work ?? prev?.work,
+        waiting: s.waiting ?? prev?.waiting,
+        deliveryFee: s.deliveryFee ?? prev?.deliveryFee,
       ),
     );
     // Обновляем локальный профиль в фоне, чтобы имя, contactPhone и адрес сразу попали в другие вкладки.
@@ -113,7 +143,11 @@ class ChatController extends AsyncNotifier<ChatState> {
       voicePath: voicePath,
       voiceDuration: voiceDuration,
     );
-    if (ref.mounted) _merge(r.messages);
+    if (ref.mounted) {
+      _merge(r.messages);
+      final now = state.value;
+      if (now != null) state = AsyncData(now.copyWith(waiting: true));
+    }
     return r;
   }
 
@@ -123,7 +157,7 @@ class ChatController extends AsyncNotifier<ChatState> {
       final messages = await ref.read(chatRepoProvider).answerAddition(messageId, choice.api);
       if (ref.mounted) _merge(messages);
     } catch (_) {
-      // заказ успели подобрать — после обновления останется только «Новый заказ»
+      // курьер успел забрать заказ — после обновления останется только новый
       if (ref.mounted) ref.invalidateSelf();
       rethrow;
     }

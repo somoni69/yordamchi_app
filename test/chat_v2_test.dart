@@ -209,6 +209,7 @@ class _V2ListsRepo extends ListsRepo {
     double? lng,
     String? addToOrderId,
     String? repeatOfId,
+    bool newOrder = false,
   }) async {
     sentListText = text;
     submittedName = name;
@@ -246,6 +247,8 @@ class _V2ListsRepo extends ListsRepo {
     String? phone,
     String? phone2,
     String? comment,
+    double? lat,
+    double? lng,
   }) async {
     confirmCalls++;
     confirmedAddressId = addressId;
@@ -279,6 +282,8 @@ class _V2ListsRepo extends ListsRepo {
     double? lat,
     double? lng,
     String? comment,
+    String? addToOrderId,
+    bool newOrder = false,
   }) async {
     submittedAddressId = addressId;
     submittedPhone = phone;

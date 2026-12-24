@@ -80,8 +80,9 @@ class _OtpFormState extends ConsumerState<OtpForm> {
   }
 
   Future<void> _request() async {
-    if (!phoneValid(_phone.text)) {
-      setState(() => _error = context.t('otp.badPhone'));
+    final bad = phoneError(context, _phone.text);
+    if (bad != null) {
+      setState(() => _error = bad);
       return;
     }
     setState(() {
@@ -166,7 +167,7 @@ class _OtpFormState extends ConsumerState<OtpForm> {
           size: AppButtonSize.lg,
           expand: true,
           loading: _busy,
-          onPressed: phoneValid(_phone.text) ? _request : null,
+          onPressed: _request,
         ),
       ],
     );

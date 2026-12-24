@@ -29,7 +29,8 @@ class ListsRepo {
 
   /// POST /lists (multipart). Нужен текст или фото. [photos] — пути файлов (XFile.path).
   /// Поля доставки необязательны: если не переданы, сервер берёт данные профиля.
-  /// [addToOrderId] — дописать товары в заказ, который ещё подбирают (409 — уже подобран).
+  /// [addToOrderId] — дописать товары к заказу, который ещё не уехал (409 — уже нельзя).
+  /// [newOrder] — прежний заказ не доставлен, и клиент ответил «Новый заказ».
   /// [repeatOfId] — список открыт из прошлого заказа: те же строки дают те же товары.
   Future<OrderView> sendList({
     String? text,
@@ -44,6 +45,7 @@ class ListsRepo {
     double? lng,
     String? addToOrderId,
     String? repeatOfId,
+    bool newOrder = false,
   }) async {
     final form = FormData();
     if (text != null && text.trim().isNotEmpty) form.fields.add(MapEntry('text', text.trim()));
@@ -61,6 +63,7 @@ class ListsRepo {
       }
     }
     if (addToOrderId != null) form.fields.add(MapEntry('addToOrderId', addToOrderId));
+    if (newOrder) form.fields.add(const MapEntry('newOrder', 'true'));
     if (repeatOfId != null) form.fields.add(MapEntry('repeatOfId', repeatOfId));
     form.fields.add(MapEntry('lang', _api.lang));
     await addPhotos(form, photos);
@@ -101,6 +104,8 @@ class ListsRepo {
     String? phone,
     String? phone2,
     String? comment,
+    double? lat,
+    double? lng,
   }) async {
     try {
       return _order(
@@ -113,6 +118,7 @@ class ListsRepo {
             else ...{
               if (address != null && address.trim().isNotEmpty) 'address': address.trim(),
               if (landmark != null && landmark.trim().isNotEmpty) 'landmark': landmark.trim(),
+              if (lat != null && lng != null) ...{'lat': lat, 'lng': lng},
             },
             if (phone != null && phone.replaceAll(RegExp(r'\D'), '').length > 3) 'phone': phone.trim(),
             if (phone2 != null && phone2.replaceAll(RegExp(r'\D'), '').length > 3) 'phone2': phone2.trim(),
@@ -121,30 +127,54 @@ class ListsRepo {
         ),
       );
     } on ApiException catch (e) {
-      if (e.status == 409 && (e.pricesChanged || e.data?['changes'] is List)) {
-        final order = asMapOrNull(e.data?['order']);
-        throw PricesChangedException(
-          e.status,
-          e.message,
-          code: e.code,
-          data: e.data,
-          changes: asList(e.data?['changes'], PriceChange.fromJson),
-          order: order == null ? null : OrderView.fromJson(order),
-        );
-      }
-      rethrow;
+      throw _pricesChanged(e) ?? e;
+    }
+  }
+
+  static PricesChangedException? _pricesChanged(ApiException e) {
+    if (e.status != 409 || !(e.pricesChanged || e.data?['changes'] is List)) return null;
+    final order = asMapOrNull(e.data?['order']);
+    return PricesChangedException(
+      e.status,
+      e.message,
+      code: e.code,
+      data: e.data,
+      changes: asList(e.data?['changes'], PriceChange.fromJson),
+      order: order == null ? null : OrderView.fromJson(order),
+    );
+  }
+
+  /// POST /selections/{token}/extra — ответ на новую сумму: «Добавить» или «Не добавлять».
+  /// [total] — сумма заказа после ответа, как на экране: по ней сервер узнаёт второе нажатие. 409 → [PricesChangedException].
+  Future<OrderView> answerExtra(String token, {required bool confirm, required double total}) async {
+    try {
+      return _order(
+        await _api.post(
+          '/selections/${Uri.encodeComponent(token)}/extra',
+          body: {'action': confirm ? 'confirm' : 'decline', 'total': total},
+          query: _lang,
+        ),
+      );
+    } on ApiException catch (e) {
+      throw _pricesChanged(e) ?? e;
     }
   }
 
   /// POST /selections/{token}/cancel.
   Future<OrderView> cancelSelection(String token, {String? reason}) async =>
-      _order(await _api.post('/selections/${Uri.encodeComponent(token)}/cancel', body: {'reason': ?reason}));
+      _order(await _api.post('/selections/${Uri.encodeComponent(token)}/cancel', body: {'reason': ?reason}, query: _lang));
 
   // ----------------------------------------------------------------- orders
 
   /// GET /orders?page= (20 на страницу).
   Future<OrderListPage> orders({int page = 1}) async =>
       OrderListPage.fromJson(asMap(await _api.get('/orders', query: {'page': page, ..._lang}, requireSession: true)));
+
+  /// GET /orders/open — недоставленный заказ, к которому можно добавить товары; null — спрашивать не о чем.
+  Future<OpenOrder?> openOrder() async {
+    final o = asMapOrNull(asMap(await _api.get('/orders/open', requireSession: true))['order']);
+    return o == null ? null : OpenOrder.fromJson(o);
+  }
 
   /// GET /orders/{id}.
   Future<OrderView> order(String id) async =>
@@ -158,7 +188,8 @@ class ListsRepo {
   Future<RepeatLines> repeatLines(String id) async =>
       RepeatLines.fromJson(asMap(await _api.get('/orders/${Uri.encodeComponent(id)}/lines', query: _lang, requireSession: true)));
 
-  /// POST /orders/cart — заказ из корзины (серверная корзина очищается).
+  /// POST /orders/cart — заказ из корзины (серверная корзина очищается). С [addToOrderId] товары уходят в прежний заказ;
+  /// ждал подтверждения и цены известны — он остаётся у клиента (`AWAITING_CLIENT`).
   Future<OrderView> orderFromCart(
     List<CartItemInput> items, {
     String? name,
@@ -169,12 +200,16 @@ class ListsRepo {
     double? lat,
     double? lng,
     String? comment,
+    String? addToOrderId,
+    bool newOrder = false,
   }) async => _order(
     await _api.post(
       '/orders/cart',
       requireSession: true,
       body: {
         'items': items.map((i) => i.toJson()).toList(),
+        'addToOrderId': ?addToOrderId,
+        if (newOrder) 'newOrder': true,
         if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
         if (addressId != null && addressId.trim().isNotEmpty)

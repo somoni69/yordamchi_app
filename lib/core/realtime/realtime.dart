@@ -54,7 +54,13 @@ class RealtimeService {
           .build(),
     );
     socket.onConnect((_) => _connected.value = true);
-    socket.onDisconnect((_) => _connected.value = false);
+    socket.onDisconnect((reason) {
+      _connected.value = false;
+      // после обрыва сокет подключается сам, а когда соединение закрыл сервер (перезапуск, отказ) — нет
+      if (reason == 'io server disconnect') _retry ??= Timer(AppConst.socketReconnectDelay, _reopen);
+    });
+    // сеть не пускает WebSocket — обычные запросы вместо него
+    socket.onConnectError((_) => socket.io.options?['transports'] = ['polling', 'websocket']);
     socket.on('order:changed', (data) {
       final m = asMapOrNull(data);
       if (m != null) _orderChanged.add(OrderChangedEvent.fromJson(m));
@@ -76,12 +82,18 @@ class RealtimeService {
     // Токен истёк — обновим сессию и переподключимся с новым через 3 с.
     _retry?.cancel();
     _retry = Timer(AppConst.socketReconnectDelay, () async {
+      _retry = null;
       if (_disposed) return;
       final ok = await _api.refreshSession();
       if (_disposed) return;
       _socket?.disconnect();
       if (ok) _socket?.connect();
     });
+  }
+
+  void _reopen() {
+    _retry = null;
+    if (!_disposed && (_socket?.disconnected ?? false)) _socket!.connect();
   }
 
   /// Сбросить сокет (после входа/выхода) и подключиться заново, если есть сессия.
@@ -92,6 +104,7 @@ class RealtimeService {
 
   void disconnect() {
     _retry?.cancel();
+    _retry = null;
     _socket?.dispose();
     _socket = null;
     _connected.value = false;

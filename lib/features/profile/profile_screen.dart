@@ -328,8 +328,9 @@ class _EditProfileFormState extends ConsumerState<_EditProfileForm> {
 
   Future<void> _save() async {
     if (!_canSave) return;
-    if (_phoneChanged && !phoneValid(_phone.text)) {
-      setState(() => _phoneError = context.t('app.account.phoneErr'));
+    final bad = _phoneChanged ? phoneError(context, _phone.text) : null;
+    if (bad != null) {
+      setState(() => _phoneError = bad);
       return;
     }
     setState(() {

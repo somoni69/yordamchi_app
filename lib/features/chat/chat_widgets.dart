@@ -14,6 +14,7 @@ import '../../shared/widgets/toast.dart';
 import '../requests/map_links.dart';
 import 'addition_buttons.dart';
 import 'chat_selection_card.dart';
+import 'extra_message.dart';
 import 'notify_buttons.dart';
 
 /// Пузырь сообщения: мои (IN) справа лапис, оператор/бот слева surface с подписью автора; время под пузырём.
@@ -28,6 +29,11 @@ class ChatBubble extends StatelessWidget {
     this.inlineSelection = false,
     this.staleSelection = false,
     this.isLast = false,
+    this.cancelled = false,
+    this.note,
+    this.cancelOrders = const [],
+    this.onCancelOrder,
+    this.deliveryFee,
     this.onOpenImage,
   });
 
@@ -54,6 +60,19 @@ class ChatBubble extends StatelessWidget {
   /// Последнее сообщение ленты: под автоответом «Список принят» подсказываем, что ждать можно не здесь.
   final bool isLast;
 
+  /// Заказ этого сообщения отменён: «Список принят» и «Подтверждён» бледные и ничего не обещают.
+  final bool cancelled;
+
+  /// Подпись под сообщением клиента: «Передали оператору, ответит здесь».
+  final String? note;
+
+  /// Клиент написал «отмените»: кнопка «Отменить заказ №…» на каждый заказ, который ещё можно отменить.
+  final List<OrderRef> cancelOrders;
+  final ValueChanged<OrderRef>? onCancelOrder;
+
+  /// Цена ещё одной доставки — для вопроса «добавить или новый».
+  final double? deliveryFee;
+
   /// Открыть вложения на весь экран (urls, индекс).
   final void Function(List<String> urls, int index)? onOpenImage;
 
@@ -61,11 +80,13 @@ class ChatBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = message;
     final mine = m.isMine;
+    if (m.meta?.isCancelledByClient ?? false) return _CancelledLine(message: m, onOpenOrder: onOpenOrder);
+    final faded = !mine && cancelled && m.meta?.status != 'CANCELLED';
     final selection = m.meta?.isSelection ?? false;
     final addressCard = m.meta?.isAddress ?? false;
     final requestId = m.meta?.isRequest == true ? m.meta!.requestId : null;
     final orderId = m.orderId ?? m.meta?.orderId;
-    final showCloseHint = isLast && !mine && (orderId ?? '').isNotEmpty && m.meta?.kind == 'autoreply';
+    final showCloseHint = !faded && isLast && !mine && (orderId ?? '').isNotEmpty && m.meta?.kind == 'autoreply';
     final screenW = MediaQuery.sizeOf(context).width;
     final maxW = (selection && inlineSelection && !staleSelection)
         ? (screenW - 24).clamp(240.0, 520.0)
@@ -75,9 +96,17 @@ class ChatBubble extends StatelessWidget {
     final fg = mine ? Colors.white : AppColors.ink;
     final rawText = m.text?.trim();
     // Для уведомлений по заявке убираем хвост «Подробнее: https://…» — вместо него нативная кнопка.
-    final text = requestId != null && rawText != null
-        ? rawText.replaceFirst(RegExp(r'\s*\S+:\s*https?://\S+\s*$'), '').trim()
-        : rawText;
+    var text = requestId != null && rawText != null ? rawText.replaceFirst(RegExp(r'\s*\S+:\s*https?://\S+\s*$'), '').trim() : rawText;
+    if (faded) {
+      // «Ответим за 15 минут» и «привезём к 17:30» у отменённого заказа — уже неправда: остаётся только, что это было.
+      final key = switch (m.meta?.event) {
+        'accepted' => 'chat.listAccepted',
+        'added' => 'addition.added',
+        'confirmed' => 'order.confirmedLine',
+        _ => null,
+      };
+      if (key != null) text = context.t(key, {'n': m.meta?.number ?? ''});
+    }
 
     final content = <Widget>[
       if (!mine) _AuthorLabel(message: m),
@@ -108,12 +137,7 @@ class ChatBubble extends StatelessWidget {
                 ],
               )
             : (inlineSelection
-                  ? InlineSelectionCard(
-                      meta: m.meta!,
-                      onEditInChat: onEditSelection,
-                      onOpenFull: onOpenSelection,
-                      onOpenOrder: onOpenOrder,
-                    )
+                  ? InlineSelectionCard(meta: m.meta!, onEditInChat: onEditSelection, onOpenFull: onOpenSelection, onOpenOrder: onOpenOrder)
                   : SelectionCard(meta: m.meta!, onOpen: onOpenSelection))
       else if (addressCard)
         AddressChatCard(meta: m.meta!, onOpenRequest: onOpenRequest)
@@ -148,21 +172,29 @@ class ChatBubble extends StatelessWidget {
       bottomRight: Radius.circular(mine ? 6 : 18),
     );
 
-    return Column(
+    final wide = BoxConstraints(maxWidth: (screenW * 0.9).clamp(240.0, 420.0));
+    final bubble = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxW),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
+        decoration: BoxDecoration(
+          color: mine ? AppColors.lapis : AppColors.surface,
+          borderRadius: radius,
+          border: mine ? null : Border.all(color: AppColors.line),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
+      ),
+    );
+    final column = Column(
       crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxW),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
-            decoration: BoxDecoration(
-              color: mine ? AppColors.lapis : AppColors.surface,
-              borderRadius: radius,
-              border: mine ? null : Border.all(color: AppColors.line),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
-          ),
-        ),
+        if (!faded && (m.meta?.isExtra ?? false))
+          ConstrainedBox(
+            constraints: wide,
+            child: ExtraMessage(meta: m.meta!, fallback: bubble),
+          )
+        else
+          bubble,
         Padding(
           padding: const EdgeInsets.fromLTRB(6, 3, 6, 0),
           child: Row(
@@ -180,10 +212,77 @@ class ChatBubble extends StatelessWidget {
         ),
         if (mine && (m.meta?.isAddition ?? false))
           ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: (screenW * 0.9).clamp(240.0, 420.0)),
-            child: AdditionButtons(message: m, onOpenOrder: onOpenOrder),
+            constraints: wide,
+            child: AdditionButtons(message: m, cancelled: cancelled, deliveryFee: deliveryFee, onOpenOrder: onOpenOrder),
+          ),
+        if ((note ?? '').isNotEmpty)
+          Padding(
+            key: const ValueKey('chat-handed'),
+            padding: const EdgeInsets.fromLTRB(6, 3, 6, 0),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: screenW * 0.82),
+              child: Text(
+                note!,
+                textAlign: TextAlign.end,
+                style: AppText.text(size: 13, color: AppColors.ink2, height: 1.35),
+              ),
+            ),
+          ),
+        for (final o in cancelOrders)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: ConstrainedBox(
+              constraints: wide,
+              child: AppButton(
+                key: ValueKey('chat-cancel-${o.id}'),
+                label: context.t('chat.cancelOrder', {'n': o.number}),
+                icon: LucideIcons.circleX,
+                variant: AppButtonVariant.danger,
+                size: AppButtonSize.md,
+                expand: true,
+                onPressed: onCancelOrder == null ? null : () => onCancelOrder!(o),
+              ),
+            ),
           ),
       ],
+    );
+    return faded ? Opacity(opacity: 0.6, child: column) : column;
+  }
+}
+
+/// «Вы отменили заказ №…» — строка по центру со ссылкой на заказ.
+class _CancelledLine extends StatelessWidget {
+  const _CancelledLine({required this.message, this.onOpenOrder});
+
+  final ChatMessage message;
+  final ValueChanged<String>? onOpenOrder;
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = message.meta!;
+    return Center(
+      heightFactor: 1,
+      child: Material(
+        key: const ValueKey('chat-cancelled'),
+        color: AppColors.surface,
+        shape: const StadiumBorder(side: BorderSide(color: AppColors.line)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onOpenOrder == null ? null : () => onOpenOrder!(meta.orderId!),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              // сообщение записано на языке заказа, а приложение может быть уже на другом
+              child: Text(
+                meta.number != null ? context.t('chat.youCancelled', {'n': meta.number}) : (message.text ?? ''),
+                textAlign: TextAlign.center,
+                style: AppText.text(size: 14, weight: FontWeight.w600, height: 1.3),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -230,9 +329,7 @@ class _VoiceAttachmentTile extends ConsumerWidget {
     final playing = playback.isPlayingUrl(attachment.url);
     final loading = playback.isLoadingUrl(attachment.url);
 
-    final totalSec = active && playback.duration.inSeconds > 0
-        ? playback.duration.inSeconds
-        : (attachment.duration ?? 0);
+    final totalSec = active && playback.duration.inSeconds > 0 ? playback.duration.inSeconds : (attachment.duration ?? 0);
     final posSec = active ? playback.position.inSeconds : 0;
     final progress = (active && playback.duration.inMilliseconds > 0)
         ? (playback.position.inMilliseconds / playback.duration.inMilliseconds).clamp(0.0, 1.0)
@@ -308,12 +405,7 @@ class _VoiceAttachmentTile extends ConsumerWidget {
                 const SizedBox(height: 6),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: loading ? null : progress,
-                    minHeight: 4,
-                    backgroundColor: trackBg,
-                    color: trackFg,
-                  ),
+                  child: LinearProgressIndicator(value: loading ? null : progress, minHeight: 4, backgroundColor: trackBg, color: trackFg),
                 ),
               ],
             ),
@@ -389,7 +481,10 @@ class AddressChatCard extends StatelessWidget {
           Text.rich(
             TextSpan(
               children: [
-                TextSpan(text: '${context.t('addr.landmark')}: ', style: const TextStyle(color: AppColors.ink3)),
+                TextSpan(
+                  text: '${context.t('addr.landmark')}: ',
+                  style: const TextStyle(color: AppColors.ink3),
+                ),
                 TextSpan(text: meta.landmark!.trim()),
               ],
             ),
@@ -401,7 +496,10 @@ class AddressChatCard extends StatelessWidget {
           Text.rich(
             TextSpan(
               children: [
-                TextSpan(text: '${context.t('addr.howTo')}: ', style: const TextStyle(color: AppColors.ink3)),
+                TextSpan(
+                  text: '${context.t('addr.howTo')}: ',
+                  style: const TextStyle(color: AppColors.ink3),
+                ),
                 TextSpan(text: meta.note!.trim()),
               ],
             ),

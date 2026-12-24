@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,12 +15,7 @@ import 'contact_draft.dart';
 
 /// Данные контактов и адреса, собранные в шторке после «Отправить».
 class ContactSheetResult {
-  const ContactSheetResult({
-    required this.name,
-    required this.phone,
-    this.addressId,
-    this.newAddress,
-  });
+  const ContactSheetResult({required this.name, required this.phone, this.addressId, this.newAddress});
 
   final String name;
   final String phone;
@@ -99,6 +96,10 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with Widge
   final _addressFocus = FocusNode();
   late final ContactDraft _kept = ref.read(contactDraftProvider);
 
+  /// «Отправить» нажали дважды: второе нажатие приходится по открывшейся шторке мимо неё и закрыло бы её. Его не замечаем.
+  bool _dismissible = false;
+  Timer? _guard;
+
   /// Поле с ошибкой: клавиатура откроется чуть позже и уменьшит экран — покажем его ещё раз.
   GlobalKey? _revealed;
 
@@ -133,13 +134,15 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with Widge
     final def = preferredAddress(saved);
     _selectedAddressId = def?.id;
     _draft = def == null
-        ? _kept.address ?? draftForUnsaved(
-            (p?.addresses.isNotEmpty ?? false) ? p!.addresses : widget.savedAddresses,
-            prefsAddress: prefs.address,
-            prefsLandmark: prefs.landmark,
-          )
+        ? _kept.address ??
+              draftForUnsaved(
+                (p?.addresses.isNotEmpty ?? false) ? p!.addresses : widget.savedAddresses,
+                prefsAddress: prefs.address,
+                prefsLandmark: prefs.landmark,
+              )
         : const AddressDraft();
     WidgetsBinding.instance.addObserver(this);
+    _guard = Timer(const Duration(milliseconds: 700), () => setState(() => _dismissible = true));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusFirst(verified: p?.hasPhone ?? false, hasSaved: saved.isNotEmpty);
     });
@@ -173,6 +176,7 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with Widge
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _guard?.cancel();
     _phoneFocus.dispose();
     _nameFocus.dispose();
     _addressFocus.dispose();
@@ -214,9 +218,7 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with Widge
     String? ae;
     String? ne;
 
-    if (!hasVerifiedPhone && !phoneValid(phone)) {
-      pe = context.t('contact.errPhone');
-    }
+    if (!hasVerifiedPhone) pe = phoneError(context, phone);
     if (widget.needAddress && chosenId == null) {
       ae = _draft.validate(context);
     }
@@ -326,21 +328,24 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with Widge
     );
 
     // Кнопка под прокруткой: всегда на виду и не закрывает собой поля и тексты ошибок.
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Flexible(child: SingleChildScrollView(child: fields)),
-        const SizedBox(height: 12),
-        AppButton(
-          key: const ValueKey('contact-submit'),
-          label: widget.submitLabel,
-          icon: LucideIcons.sendHorizontal,
-          size: AppButtonSize.lg,
-          expand: true,
-          onPressed: _submit,
-        ),
-      ],
+    return PopScope(
+      canPop: _dismissible,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(child: SingleChildScrollView(child: fields)),
+          const SizedBox(height: 12),
+          AppButton(
+            key: const ValueKey('contact-submit'),
+            label: widget.submitLabel,
+            icon: LucideIcons.sendHorizontal,
+            size: AppButtonSize.lg,
+            expand: true,
+            onPressed: _submit,
+          ),
+        ],
+      ),
     );
   }
 }

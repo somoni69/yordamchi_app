@@ -18,6 +18,7 @@ import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../cart/cart_controller.dart';
+import '../orders/delivery_time.dart';
 import '../orders/orders_providers.dart';
 import '../orders/repeat_order.dart';
 import '../profile/profile_widgets.dart';
@@ -247,7 +248,7 @@ class _CurrentOrderCard extends ConsumerWidget {
     final active = activeOrdersByUrgency(ref.watch(myOrdersProvider).value ?? const []);
     if (active.isEmpty) return const SizedBox.shrink();
     final o = active.first;
-    final check = o.status == OrderStatus.awaitingClient;
+    final check = o.waitsClient;
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 0),
       child: Column(
@@ -264,7 +265,8 @@ class _CurrentOrderCard extends ConsumerWidget {
                 context.t('order.title', {'n': o.number}),
                 if (o.total > 0) money(o.total, context.lang.code),
               ].join(' · '),
-              title: context.t(check ? 'order.selectionReady' : o.status.i18nKey),
+              title: context.t(o.extraSent ? 'extra.status' : (check ? 'order.selectionReady' : o.status.i18nKey)),
+              footer: DeliveryTimeView(plan: o.delivery, style: DeliveryTimeStyle.small, padding: const EdgeInsets.only(top: 2)),
               onTap: () => context.go(AppRoutes.order(o.id)),
             ),
           ),
@@ -326,6 +328,7 @@ class _HomeActionCard extends StatelessWidget {
     required this.onTap,
     this.caption,
     this.subtitle,
+    this.footer,
     this.color,
     this.loading = false,
   });
@@ -334,6 +337,7 @@ class _HomeActionCard extends StatelessWidget {
   final String title;
   final String? caption;
   final String? subtitle;
+  final Widget? footer;
   final Color? color;
   final bool loading;
   final VoidCallback onTap;
@@ -361,6 +365,7 @@ class _HomeActionCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.hint),
                 ],
+                ?footer,
               ],
             ),
           ),
@@ -699,6 +704,9 @@ class _SectionTile extends StatelessWidget {
   }
 }
 
+/// Меньше товаров со скидкой — блок не показываем.
+const int _minSale = 4;
+
 class _PromotionsSection extends ConsumerWidget {
   const _PromotionsSection();
 
@@ -710,6 +718,8 @@ class _PromotionsSection extends ConsumerWidget {
       for (final p in promos)
         if (p.product != null && p.product!.isActive && seen.add(p.product!.id)) p.product!,
     ];
+    // пара товаров — ещё не «скидки»: блок пустовал бы (решение заказчика 23.12.2026)
+    if (products.isNotEmpty && products.length < _minSale) return const SizedBox.shrink();
     if (products.isEmpty) {
       if (promos.isEmpty) return const SizedBox.shrink();
       return Padding(

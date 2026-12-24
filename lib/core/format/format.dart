@@ -76,22 +76,32 @@ String unitLabel(String unit, [String lang = 'ru']) {
 /// «1,5 кг», «2 шт».
 String qty(num value, String unit, [String lang = 'ru']) => '${num3(value)} ${unitLabel(unit, lang)}';
 
-/// Ввод телефона по маске «+992 XX XXX XX XX».
+/// Ввод телефона по маске «+992 XX XXX XX XX»: по одной цифре и вставкой, с кодом страны и без него.
+/// Лишние цифры не прячем: человек должен увидеть, что номер набран не так. Зеркало `apps/web/src/shared/lib/phone.ts`.
 String phoneMask(String raw) {
-  var d = raw.replaceAll(RegExp(r'\D'), '');
-  if (d.startsWith('992')) d = d.substring(3);
-  if (d.length > 9) d = d.substring(0, 9);
-  final parts = <String>[
-    if (d.isNotEmpty) d.substring(0, d.length < 2 ? d.length : 2),
-    if (d.length > 2) d.substring(2, d.length < 5 ? d.length : 5),
-    if (d.length > 5) d.substring(5, d.length < 7 ? d.length : 7),
-    if (d.length > 7) d.substring(7, d.length < 9 ? d.length : 9),
-  ];
+  final plus = raw.lastIndexOf('+');
+  var d = raw.substring(plus + 1).replaceAll(RegExp(r'\D'), '');
+  if (plus >= 0) {
+    // набирают «+992…» поверх подставленного кода: пока код не набран целиком, показываем его как есть
+    if (d.isNotEmpty && d.length < 3 && '992'.startsWith(d)) return '+$d';
+    if (d.startsWith('992')) d = d.substring(3);
+  }
+  // 992001122 — обычный номер из 9 цифр; если цифр больше, 992 в начале — это код страны
+  if (d.length > 9) d = d.replaceFirst(RegExp('^(?:00)?992'), '');
+  if (d.length > 15) d = d.substring(0, 15);
+  String cut(int from, [int? to]) => d.length <= from ? '' : d.substring(from, to == null || to > d.length ? d.length : to);
+  final parts = [cut(0, 2), cut(2, 5), cut(5, 7), cut(7)].where((p) => p.isNotEmpty);
   return '+992 ${parts.join(' ')}'.trimRight();
 }
 
-/// Номер полный: 12 цифр с кодом 992.
-bool phoneValid(String masked) => masked.replaceAll(RegExp(r'\D'), '').length == 12;
+/// Цифры номера без кода страны.
+String phoneLocalDigits(String masked) => phoneDigits(masked).replaceFirst(RegExp('^992'), '');
+
+/// Номер набран целиком: +992 и 9 цифр.
+bool phoneValid(String masked) => RegExp(r'^\+?992').hasMatch(masked.trim()) && phoneLocalDigits(masked).length == 9;
+
+/// Скольких цифр не хватает; меньше нуля — лишние, 0 — номер верный.
+int phoneMissing(String masked) => RegExp(r'^\+9{0,2}$').hasMatch(masked.trim()) ? 9 : 9 - phoneLocalDigits(masked).length;
 
 /// Только цифры номера (для отправки можно и маску — сервер принимает любой формат).
 String phoneDigits(String masked) => masked.replaceAll(RegExp(r'\D'), '');

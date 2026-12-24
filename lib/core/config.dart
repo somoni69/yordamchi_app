@@ -33,9 +33,5 @@ class AppConst {
   static const double pieceStep = 1;
   static const double pieceMin = 1;
 
-  /// Поллинг экрана заказа (сек): пока собирают / в остальное время.
-  static const int pollActiveSeconds = 15;
-  static const int pollIdleSeconds = 60;
-
   static const Duration socketReconnectDelay = Duration(seconds: 3);
 }

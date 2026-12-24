@@ -14,17 +14,24 @@ import '../../core/api/session.dart';
 import '../../core/audio/voice_service.dart';
 import '../../core/config.dart';
 import '../../core/i18n/i18n.dart';
+import '../../core/realtime/live_refresh.dart';
 import '../../core/storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/chat.dart';
 import '../../data/models/order.dart';
 import '../../data/models/settings.dart';
+import '../../data/repositories/chat_repo.dart';
+import '../../data/repositories/lists_repo.dart';
+import '../../data/repositories/profile_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../home/contact_draft.dart';
 import '../home/contact_sheet.dart';
+import '../orders/addition_sheet.dart';
+import '../orders/cancel_order.dart';
 import '../orders/orders_providers.dart';
 import '../orders/repeat_order.dart';
+import 'cancel_intent.dart';
 import 'chat_controller.dart';
 import 'chat_widgets.dart';
 
@@ -149,6 +156,15 @@ class _ChatTitle extends StatelessWidget {
   }
 }
 
+String _capitalize(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// Клиент просит отменить: заказы, которые ещё можно отменить. Сайту их присылает сервер, для приложения узнаём сами.
+List<OrderRef> _cancelRequest(ChatMessage m, List<OrderListItem> orders) {
+  if (m.meta?.kind == 'cancel') return m.meta!.orders;
+  if (m.meta != null || (m.orderId ?? '').isNotEmpty || !wantsCancel(m.text)) return const [];
+  return [for (final o in orders) if (o.status.isCancellable) (id: o.id, number: o.number)];
+}
+
 /// Лента + композер с быстрыми действиями (написать список, повтор прошлого заказа, помощь с адресом, каталог) и голосовыми.
 class _ChatBody extends ConsumerStatefulWidget {
   const _ChatBody({required this.state, required this.isRootTab});
@@ -163,7 +179,7 @@ class _ChatBody extends ConsumerStatefulWidget {
 /// Ключ флага «подсказку про голосовые клиент уже видел».
 const String _kVoiceHintSeenKey = 'ydm.voiceHintSeen';
 
-class _ChatBodyState extends ConsumerState<_ChatBody> {
+class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
   final _scroll = ScrollController();
   final _text = TextEditingController();
   final _inputFocus = FocusNode();
@@ -189,6 +205,9 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
       if (mounted) ref.read(chatUnreadCountProvider.notifier).reset();
     });
   }
+
+  @override
+  void liveRefresh() => ref.read(chatControllerProvider.notifier).refresh();
 
   void _hideVoiceHint() {
     if (_voiceHint) setState(() => _voiceHint = false);
@@ -279,59 +298,94 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     }
   }
 
-  Future<bool> _ensureContact() async {
+  /// Имя и телефон (для списка нового клиента — ещё и адрес) спрашиваем шторкой до первого сообщения.
+  Future<bool> _ensureContact({bool list = false}) async {
     final profile = ref.read(sessionProvider);
     final s = widget.state;
-    if (isContactKnown(
-      profile,
-      fallbackName: s.name,
-      fallbackPhone: s.phone,
-      needAddress: false,
-    )) {
-      return true;
-    }
     final res = await showContactSheet(
       context,
-      needAddress: false,
+      needAddress: list,
       initialName: s.name ?? profile?.name,
       initialPhone: s.phone ?? profile?.effectivePhoneFormatted,
-      submitLabel: context.t('chat.send'),
+      savedAddresses: s.addresses,
+      submitLabel: list ? null : context.t('chat.send'),
     );
     if (res == null || !mounted) return false;
-    await ref.read(chatControllerProvider.notifier).start(name: res.name, phone: res.phone);
+    // точка и ориентир — в профиль: заказ возьмёт адрес оттуда
+    await ref.read(chatControllerProvider.notifier).start(name: res.name, phone: res.phone, address: res.toAddressInput(context));
+    if (res.addressId != null) await ref.read(profileRepoProvider).updateAddress(res.addressId!, null, isDefault: true);
     if (!mounted) return false;
     ref.read(contactDraftProvider).clear();
     await ref.read(deliveryPrefsProvider.notifier).save(name: res.name, phone: res.phone);
     return mounted;
   }
 
+  bool get _contactKnown =>
+      isContactKnown(ref.read(sessionProvider), fallbackName: widget.state.name, fallbackPhone: widget.state.phone, needAddress: false);
+
+  /// Станет ли сообщение заказом: фото — да, про текст знает сервер (то же правило). Не узнали — обычное сообщение.
+  Future<bool> _becomesOrder(String text) async {
+    if (_photos.isNotEmpty) return true;
+    if (text.isEmpty) return false;
+    try {
+      return await ref.read(chatRepoProvider).isList(text);
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _send() async {
     if (!_canSend) return;
     setState(() => _busy = true);
     try {
-      final ok = await _ensureContact();
-      if (!ok || !mounted) return;
-      final r = await ref
-          .read(chatControllerProvider.notifier)
-          .send(text: _text.text, photos: _photos.map((f) => f.path).toList());
+      final text = _text.text.trim();
+      final photos = _photos.map((f) => f.path).toList();
+      bool? list;
+      if (!_contactKnown) {
+        list = await _becomesOrder(text);
+        if (!mounted || !await _ensureContact(list: list) || !mounted) return;
+      }
+      // Прежний заказ не доставлен, а в сообщении товары: к нему или новый — второй заказ молча не создаём.
+      final open = await fetchOpenOrder(ref);
+      if (open != null) list ??= await _becomesOrder(text);
       if (!mounted) return;
-      setState(() {
-        _text.clear();
-        _photos.clear();
-        _editingHint = false;
-        if (r.isList && r.orderId != null) _listOrderId = r.orderId;
-      });
+      final answer = await askOpenOrder(context, list == true ? open : null);
+      if (answer == null || !mounted) return;
+      final addTo = answer.addTo;
+      if (addTo != null) {
+        await ref.read(listsRepoProvider).sendList(text: text, photos: photos, addToOrderId: addTo.id);
+        await ref.read(chatControllerProvider.notifier).refresh();
+        if (!mounted) return;
+        _sent();
+        ref.invalidate(myOrdersProvider);
+        return;
+      }
+      // показали «Отправить список» или «Новый заказ» — значит, это и будет заказ
+      final r = await ref.read(chatControllerProvider.notifier).send(text: text, asList: list == true, photos: photos);
+      if (!mounted) return;
+      _sent(orderId: r.isList ? r.orderId : null);
       if (r.isList) {
         ref.invalidate(myOrdersProvider);
         showToast(context, context.t('app.account.chat.listSent'), tone: ToastTone.success);
       }
-      _scrollToBottom();
     } catch (e) {
       if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _sent({String? orderId}) {
+    setState(() {
+      _text.clear();
+      _photos.clear();
+      _editingHint = false;
+      if (orderId != null) _listOrderId = orderId;
+    });
+    _scrollToBottom();
+  }
+
+  Future<void> _cancelOrder(OrderRef o) => cancelOrderWithConfirm(context, ref, id: o.id, number: o.number);
 
   Future<void> _startVoice() async {
     if (_busy || _recording) return;
@@ -397,8 +451,8 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     }
     setState(() => _busy = true);
     try {
-      final ok = await _ensureContact();
-      if (!ok || !mounted) return;
+      if (!_contactKnown && !await _ensureContact()) return;
+      if (!mounted) return;
       await ref.read(chatControllerProvider.notifier).send(voicePath: path, voiceDuration: duration);
       if (!mounted) return;
       _scrollToBottom();
@@ -424,6 +478,12 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
     final work = s.work;
     final off = work != null && !work.isOpen;
     final messages = s.messages;
+    final cancelled = cancelledOrders(messages);
+    final lastMine = messages.lastIndexWhere((m) => m.isMine);
+    // Оператор закрыл обращение (например, позвонил) — подпись «ответит здесь» больше не нужна.
+    final waitingAt = s.waiting == false ? -1 : unansweredIndex(messages);
+    final handed = off ? _capitalize(context.t('chat.willAnswer', {'when': chatWhenText(context, work)})) : context.t('chat.handed');
+    final asksCancel = lastMine >= 0 ? _cancelRequest(messages[lastMine], ref.watch(myOrdersProvider).value ?? const []) : const <OrderRef>[];
 
     // Приоритет: `GET /chat → lastOrder` (только выполненные DELIVERED/CLOSED); фолбэк для старого API/тестов.
     final chatLast = s.lastOrder != null && s.lastOrder!.canRepeat ? s.lastOrder : null;
@@ -491,6 +551,12 @@ class _ChatBodyState extends ConsumerState<_ChatBody> {
                           inlineSelection: true,
                           staleSelection: isStaleSelection(messages, idx),
                           isLast: idx == messages.length - 1,
+                          cancelled: cancelled.contains(m.meta?.orderId),
+                          note: idx == waitingAt ? handed : null,
+                          // кнопка — под последним сообщением: дальше разговор ушёл, и она бы только мешала
+                          cancelOrders: idx == lastMine ? [for (final o in asksCancel) if (!cancelled.contains(o.id)) o] : const [],
+                          onCancelOrder: _cancelOrder,
+                          deliveryFee: s.deliveryFee,
                           onOpenSelection: (token) => context.push(AppRoutes.selection(token)),
                           onOpenOrder: (id) => context.go(AppRoutes.order(id)),
                           onOpenRequest: (id) => context.push(AppRoutes.request(id)),

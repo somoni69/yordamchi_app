@@ -6,9 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
-import '../../core/config.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
+import '../../core/realtime/live_refresh.dart';
 import '../../core/realtime/realtime.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/order.dart';
@@ -18,12 +18,15 @@ import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../chat/notify_buttons.dart';
 import '../profile/profile_widgets.dart';
+import 'cancel_order.dart';
+import 'delivery_time.dart';
+import 'extra_card.dart';
 import 'order_widgets.dart';
 import 'orders_providers.dart';
 import 'repeat_order.dart';
 
 /// Заказ /orders/:id — ожидание подборки, шкала этапов, состав, суммы, действия
-/// (зеркало web pages/order/order-page.tsx). Обновляется по `order:changed` и поллингом (15 с / 60 с).
+/// (зеркало web pages/order/order-page.tsx). Обновляется по `order:changed` и сам ([LiveRefresh]).
 class OrderScreen extends ConsumerStatefulWidget {
   const OrderScreen({super.key, required this.id});
 
@@ -33,14 +36,13 @@ class OrderScreen extends ConsumerStatefulWidget {
   ConsumerState<OrderScreen> createState() => _OrderScreenState();
 }
 
-class _OrderScreenState extends ConsumerState<OrderScreen> {
+class _OrderScreenState extends ConsumerState<OrderScreen> with LiveRefresh {
   OrderView? _order;
   Object? _error;
   bool _noSession = false;
   bool _cancelling = false;
   bool _repeating = false;
   final _scroll = ScrollController();
-  Timer? _poll;
   int _seq = 0;
 
   @override
@@ -62,17 +64,13 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
 
   @override
   void dispose() {
-    _poll?.cancel();
     _scroll.dispose();
     super.dispose();
   }
 
-  void _schedulePoll() {
-    _poll?.cancel();
-    if (!mounted) return;
-    final collecting = _order?.status.isCollecting ?? false;
-    final seconds = collecting ? AppConst.pollActiveSeconds : AppConst.pollIdleSeconds;
-    _poll = Timer(Duration(seconds: seconds), () => _load(silent: true));
+  @override
+  void liveRefresh() {
+    if (!_noSession) _load(silent: true);
   }
 
   /// [silent] — фоновое обновление: ошибка не заменяет уже показанный заказ.
@@ -93,35 +91,27 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       } else if (!silent) {
         showToast(context, errorText(e), tone: ToastTone.error);
       }
-    } finally {
-      if (mounted && seq == _seq) _schedulePoll();
     }
   }
 
+  /// Ответ сервера после действия клиента: фоновое обновление, начатое раньше, его не затрёт.
+  void _show(OrderView o) {
+    _seq++;
+    setState(() => _order = o);
+  }
+
   Future<void> _cancel(OrderView o) async {
-    final ok = await showConfirmDialog(
+    final d = await cancelOrderWithConfirm(
       context,
-      icon: LucideIcons.circleX,
-      title: context.t('order.cancelTitle', {'n': o.number}),
-      text: context.t('order.cancelText'),
-      confirmLabel: context.t('order.cancelConfirm'),
-      cancelLabel: context.t('order.keep'),
+      ref,
+      id: o.id,
+      number: o.number,
+      onBusy: (v) => setState(() => _cancelling = v),
     );
-    if (!ok || !mounted) return;
-    setState(() => _cancelling = true);
-    try {
-      final d = await ref.read(listsRepoProvider).cancelOrder(o.id, reason: ref.t('app.flow.order.cancelByClient'));
-      if (!mounted) return;
-      _seq++;
-      setState(() => _order = d);
-      // «Вы отменили заказ» написано на самой странице — тост повторял бы то же самое.
-      if (_scroll.hasClients) unawaited(_scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve));
-      ref.invalidate(myOrdersProvider);
-    } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _cancelling = false);
-    }
+    if (d == null || !mounted) return;
+    _show(d);
+    // «Вы отменили заказ» написано на самой странице — тост повторял бы то же самое.
+    if (_scroll.hasClients) unawaited(_scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve));
   }
 
   Future<void> _repeat(OrderView o) async {
@@ -136,6 +126,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
       final e = next.value;
       if (e != null && e.id == widget.id && !_noSession) _load(silent: true);
     });
+    ref.listen<int>(reconnectProvider, (_, _) => liveRefresh());
     ref.listen<AppLang>(localeProvider, (_, _) {
       if (!_noSession) _load(silent: true);
     });
@@ -225,12 +216,20 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
         ),
         gap,
       ],
+      if (o.extra != null) ...[
+        ExtraCard(order: o, onChanged: _show),
+        gap,
+      ],
+      if (o.status != OrderStatus.awaitingClient && o.delivery?.eta(DateTime.now()) != null) ...[
+        DeliveryTimeView(plan: o.delivery, style: DeliveryTimeStyle.banner),
+        gap,
+      ],
       if ((o.courierName ?? '').trim().isNotEmpty && !o.status.isFinished) ...[
         CourierCard(name: o.courierName!.trim(), phone: o.courierPhone),
         gap,
       ],
       if (o.status == OrderStatus.awaitingClient) ...[
-        SelectionReadyCard(total: o.total, onTap: () => context.push(AppRoutes.selection(o.token))),
+        SelectionReadyCard(total: o.total, delivery: o.delivery, onTap: () => context.push(AppRoutes.selection(o.token))),
         gap,
       ],
       SectionCard(
@@ -552,9 +551,10 @@ class _PendingLinesBlock extends StatelessWidget {
 
 /// Апрельковая карточка «Подборка готова — проверьте» → экран подборки.
 class SelectionReadyCard extends StatelessWidget {
-  const SelectionReadyCard({super.key, required this.total, required this.onTap});
+  const SelectionReadyCard({super.key, required this.total, this.delivery, required this.onTap});
 
   final double total;
+  final DeliveryPlan? delivery;
   final VoidCallback onTap;
 
   @override
@@ -580,6 +580,7 @@ class SelectionReadyCard extends StatelessWidget {
                       context.t('order.selectionReadyText', {'total': money(total, context.lang.code)}),
                       style: AppText.text(size: 15, height: 1.4),
                     ),
+                    DeliveryTimeView(plan: delivery, padding: const EdgeInsets.only(top: 8)),
                   ],
                 ),
               ),

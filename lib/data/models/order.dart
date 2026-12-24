@@ -32,6 +32,9 @@ enum OrderStatus {
   /// Список ещё собирают (экран ожидания).
   bool get isCollecting => this == listReceived || this == picking;
 
+  /// Клиент ещё может отменить сам: курьер не уехал.
+  bool get isCancellable => isActive && this != withCourier;
+
   bool get isFinished => this == delivered || this == closed || this == cancelled;
 
   String get i18nKey => 'status.$api';
@@ -56,6 +59,78 @@ enum ItemStatus {
 
   /// Ключ i18n (app-словарь): `app.itemStatus.$api`.
   String get i18nKey => 'app.itemStatus.$api';
+}
+
+/// Когда привезут. [at] == null — «Время доставки сообщит оператор»; [late] — обещанное время прошло.
+typedef DeliveryEta = ({DateTime? at, bool late});
+
+/// Обещание времени доставки (`deliverAt`, `deliverInMin`).
+class DeliveryPlan {
+  const DeliveryPlan({required this.status, this.at, this.inMin});
+
+  final OrderStatus status;
+
+  /// Обещанное время.
+  final DateTime? at;
+
+  /// Срок в минутах от подтверждения, пока клиент не подтвердил.
+  final int? inMin;
+
+  static const _promised = {OrderStatus.confirmed, OrderStatus.assembling, OrderStatus.withCourier};
+
+  /// null — говорить о времени рано (подбирают) или поздно (доставлен).
+  DeliveryEta? eta(DateTime now) {
+    final promised = _promised.contains(status);
+    if (!promised && status != OrderStatus.awaitingClient) return null;
+    var when = at;
+    if (!promised && inMin != null) {
+      const step = 5 * 60 * 1000;
+      final ms = now.millisecondsSinceEpoch + inMin! * 60 * 1000;
+      when = DateTime.fromMillisecondsSinceEpoch((ms / step).ceil() * step);
+    }
+    if (when != null && !when.isAfter(now)) {
+      if (promised) return (at: null, late: true);
+      when = null; // время прошло, пока клиент проверял заказ: уже не обещаем
+    }
+    return (at: when, late: false);
+  }
+
+  /// У старого API этих полей нет — null: о времени молчим.
+  static DeliveryPlan? fromJson(Json j) => j.containsKey('deliverAt')
+      ? DeliveryPlan(status: OrderStatus.fromApi(j['status']), at: asDate(j['deliverAt']), inMin: asIntOrNull(j['deliverInMin']))
+      : null;
+}
+
+/// Что с заказом, к которому можно добавить товары (№75): ещё подбирают; ждём подтверждения клиента; собираем пакет;
+/// курьер уже едет — можно только новый заказ.
+enum AdditionMode {
+  picking,
+  awaiting,
+  assembling,
+  courier;
+
+  static AdditionMode fromApi(Object? v) => values.where((m) => m.name == v).firstOrNull ?? picking;
+}
+
+/// Недоставленный заказ клиента (`GET /orders/open`): новые товары — к нему, доставка останется одна.
+class OpenOrder {
+  const OpenOrder({required this.id, required this.number, required this.token, required this.mode, this.fee});
+
+  final String id;
+  final int number;
+  final String token;
+  final AdditionMode mode;
+
+  /// Сколько стоит ещё одна доставка — из настроек магазина.
+  final double? fee;
+
+  factory OpenOrder.fromJson(Json j) => OpenOrder(
+    id: asString(j['id']),
+    number: asInt(j['number']),
+    token: asString(j['token']),
+    mode: AdditionMode.fromApi(j['mode']),
+    fee: asDoubleOrNull(j['fee']),
+  );
 }
 
 /// Вариант товара другого бренда в позиции подборки (`OrderItem.variants`).
@@ -189,6 +264,36 @@ class OrderItem {
   );
 }
 
+/// Товары, дописанные к подтверждённому заказу: до ответа клиента в заказ и его сумму не входят (№75).
+class OrderExtra {
+  const OrderExtra({required this.sent, this.sentAt, this.items = const [], this.rest = const [], required this.added, required this.total});
+
+  /// false — оператор проверяет; true — ждём ответа клиента на новую сумму.
+  final bool sent;
+  final DateTime? sentAt;
+  final List<OrderItem> items;
+
+  /// Пока проверяют — оператор ещё подберёт; после — не нашли.
+  final List<OrderItem> rest;
+  final double added;
+
+  /// Какой станет сумма заказа.
+  final double total;
+
+  static OrderExtra? fromJson(Object? v) {
+    final j = asMapOrNull(v);
+    if (j == null) return null;
+    return OrderExtra(
+      sent: j['state'] == 'sent',
+      sentAt: asDate(j['sentAt']),
+      items: asList(j['items'], OrderItem.fromJson),
+      rest: asList(j['rest'], OrderItem.fromJson),
+      added: asDouble(j['added']),
+      total: asDouble(j['total']),
+    );
+  }
+}
+
 class TimelineStep {
   const TimelineStep({required this.status, this.at, required this.done, required this.current});
 
@@ -272,6 +377,8 @@ class OrderView {
     this.timeline = const [],
     this.answer,
     this.answerLate = false,
+    this.delivery,
+    this.extra,
     this.can = const OrderCan(),
     this.courierName,
     this.courierPhone,
@@ -339,6 +446,12 @@ class OrderView {
 
   /// Ждёт вдвое дольше обещанного: оператор задерживается, предлагаем написать в чат.
   final bool answerLate;
+
+  /// Время доставки; null — у старого API.
+  final DeliveryPlan? delivery;
+
+  /// Дописанное к подтверждённому заказу.
+  final OrderExtra? extra;
   final OrderCan can;
   final String? courierName;
   final String? courierPhone;
@@ -398,6 +511,8 @@ class OrderView {
     timeline: asList(j['timeline'], TimelineStep.fromJson),
     answer: asStringOrNull(j['answer']),
     answerLate: asBool(j['answerLate']),
+    delivery: DeliveryPlan.fromJson(j),
+    extra: OrderExtra.fromJson(j['extra']),
     can: OrderCan.fromJson(asMap(j['can'])),
     courierName: asStringOrNull(asMapOrNull(j['courier'])?['name']),
     courierPhone: asStringOrNull(asMapOrNull(j['courier'])?['phone']),
@@ -420,6 +535,8 @@ class OrderListItem {
     this.preview = const [],
     required this.title,
     required this.canRepeat,
+    this.delivery,
+    this.extraSent = false,
   });
 
   final String id;
@@ -432,6 +549,13 @@ class OrderListItem {
   final List<String> preview;
   final String title;
   final bool canRepeat;
+  final DeliveryPlan? delivery;
+
+  /// Дописали к подтверждённому заказу: ждём ответа клиента на новую сумму.
+  final bool extraSent;
+
+  /// Ход за клиентом: проверить заказ или новую сумму.
+  bool get waitsClient => status == OrderStatus.awaitingClient || extraSent;
 
   factory OrderListItem.fromJson(Json j) => OrderListItem(
     id: asString(j['id']),
@@ -444,6 +568,8 @@ class OrderListItem {
     preview: asStringList(j['preview']),
     title: asString(j['title']),
     canRepeat: asBool(j['canRepeat']),
+    delivery: DeliveryPlan.fromJson(j),
+    extraSent: j['extra'] == 'sent',
   );
 }
 

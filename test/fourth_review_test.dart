@@ -34,6 +34,10 @@ class _Repo extends ListsRepo {
   final List<Map<String, String?>> sent = [];
 
   @override
+  Future<OpenOrder?> openOrder() async =>
+      list.isEmpty ? null : OpenOrder.fromJson({'id': list.first.id, 'number': list.first.number, 'token': 'tok', 'mode': 'picking', 'fee': 15});
+
+  @override
   Future<OrderView> order(String id) async => view!;
 
   @override
@@ -53,6 +57,7 @@ class _Repo extends ListsRepo {
     double? lng,
     String? addToOrderId,
     String? repeatOfId,
+    bool newOrder = false,
   }) async {
     sent.add({'text': text, 'addTo': addToOrderId, 'repeatOf': repeatOfId, 'addressId': addressId});
     return _order('PICKING');
@@ -266,7 +271,7 @@ void main() {
     final env = await TestEnv.create();
     await tester.pumpWidget(env.app(Scaffold(body: ChatBubble(message: _addition(extra: {'canAdd': false})))));
     await tester.pumpAndSettle();
-    expect(find.text('Заказ №9 уже подобран, добавить к нему нельзя.'), findsOneWidget);
+    expect(find.text('Заказ №9 уже доставлен'), findsOneWidget);
     expect(find.text('Добавить к заказу №9'), findsNothing);
     expect(find.text('Новый заказ'), findsOneWidget);
   });
@@ -465,7 +470,7 @@ void main() {
     expect(unread(), 0);
 
     container.read(confirmedHereProvider).add('o1');
-    realtime.messages.add(_bot('b2', {'kind': 'status', 'status': 'CONFIRMED', 'orderId': 'o1'}));
+    realtime.messages.add(_bot('b2', {'kind': 'status', 'status': 'CONFIRMED', 'event': 'confirmed', 'orderId': 'o1', 'number': 12}));
     await tester.pump(const Duration(milliseconds: 100));
     expect(unread(), 0);
     realtime.messages.add(_bot('b3', {'kind': 'status', 'status': 'WITH_COURIER', 'orderId': 'o1'}));

@@ -71,8 +71,10 @@ class _YordamchiAppState extends ConsumerState<YordamchiApp> {
       if (m.isMine || (m.meta?.isRequest == true && m.meta?.isAddress != true)) return;
       if (_inChat(router)) return;
       final meta = m.meta;
-      // Сам подтвердил только что — «Заказ подтверждён» уже на экране.
-      if (meta?.isConfirmedStatus == true && ref.read(confirmedHereProvider).contains(meta?.orderId)) return;
+      // Отменил сам: ни тоста, ни цифры на «Чате» — в чате останется строка «Вы отменили заказ».
+      if (meta?.isCancelledByClient == true) return;
+      // Сам подтвердил только что — «Заказ №… подтверждён» уже на экране.
+      if (meta?.isConfirmed == true && ref.read(confirmedHereProvider).contains(meta?.orderId)) return;
       // «Список принят» — не ответ оператора: одна строка, без счётчика на «Чате».
       if (meta?.kind == 'autoreply' && (meta?.event ?? '').isNotEmpty && (meta?.orderId ?? '').isNotEmpty) {
         _acceptedTimer?.cancel();
@@ -80,6 +82,10 @@ class _YordamchiAppState extends ConsumerState<YordamchiApp> {
         return;
       }
       ref.read(chatUnreadCountProvider.notifier).increment();
+      if (meta?.isConfirmed == true) {
+        showGlobalToast(ref.read(translatorProvider).t('order.confirmedLine', {'n': meta?.number ?? ''}), oneLine: true);
+        return;
+      }
       showGlobalToast(chatToastText(m, ref.read(translatorProvider)));
     });
   }

@@ -25,6 +25,7 @@ lib/
     theme/                  AppColors, AppText, AppTheme, AppRadii, shadows
     format/format.dart      money, qty, unitLabel, phoneMask/phoneValid, dateTime/timeOnly (UTC+5)
     realtime/realtime.dart  socket_io_client /client namespace, streams orderChanged / chatMessage
+    realtime/live_refresh.dart  LiveRefresh mixin: open screen re-reads itself every 20 s and on resume
     push/push_service.dart  firebase_messaging (graceful no-op if Firebase not configured), register /me/devices, tap routing
   data/
     models/                 plain Dart classes with fromJson: CustomerProfile, Address, Product, Category, PromoItem,
@@ -38,10 +39,11 @@ lib/
     home/      home_screen.dart, list_note.dart (send list), list_draft.dart (shared draft + repeated order), contact_sheet.dart
     catalog/   catalog_screen.dart, category_products_screen.dart, product_screen.dart, search
     cart/      cart_screen.dart, cart_controller.dart
-    orders/    orders_screen.dart (history), order_screen.dart (tracking/waiting), repeat_order.dart, addition_sheet.dart
+    orders/    orders_screen.dart (history), order_screen.dart (tracking/waiting), repeat_order.dart, addition_sheet.dart (add to the open order or new),
+               extra_card.dart (goods added after confirmation), delivery_time.dart, cancel_order.dart
     selection/ selection_screen.dart (review + checkout), product_chooser.dart
     profile/   profile_screen.dart, addresses_screen.dart, info_page_screen.dart
-    chat/      chat_screen.dart
+    chat/      chat_screen.dart, cancel_intent.dart (copy of the server rule `cancel-intent.ts`, keep in step)
 ```
 
 ## Routes

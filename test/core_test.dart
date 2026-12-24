@@ -64,10 +64,14 @@ void main() {
     test('phone', () {
       expect(phoneMask('901234567'), '+992 90 123 45 67');
       expect(phoneMask('+992 90 123'), '+992 90 123');
-      expect(phoneMask('992901234567999'), '+992 90 123 45 67');
+      expect(phoneMask('992901234567999'), '+992 90 123 45 67999'); // лишнее видно, а не отрезано молча
+      expect(phoneMask('+992 +992901234567'), '+992 90 123 45 67');
+      expect(phoneMask('992001122'), '+992 99 200 11 22');
+      expect(phoneMask('+99'), '+99');
       expect(phoneMask(''), '+992');
       expect(phoneValid('+992 90 123 45 67'), isTrue);
       expect(phoneValid('+992 90 123 45'), isFalse);
+      expect([phoneMissing('+992 '), phoneMissing('+992 90 123'), phoneMissing('+992 90 123 45 67'), phoneMissing('+992 90 123 45 678')], [9, 4, 0, -1]);
     });
 
     test('dates in Dushanbe (UTC+5)', () {
