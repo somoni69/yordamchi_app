@@ -285,6 +285,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
         initialPhone: knownPhone,
         initialAddressId: initialAddrId,
         initialDraft: initialDraft,
+        kept: FormDraft(ref, 'blank'),
       ),
     );
     if (res != null && mounted) {
@@ -483,6 +484,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
 
         if (!mounted) return;
         ref.read(contactDraftProvider).clear();
+        FormDraft(ref, 'blank').forget();
         setState(() {
           _deliveryOverride = null;
           _busy = false;
@@ -898,6 +900,9 @@ class _BlankDelivery {
   final AddressDraft? newAddress;
 }
 
+/// Поля шторки как набраны, ещё без проверки.
+typedef _BlankForm = ({String name, String phone, String? addressId, AddressDraft draft});
+
 class _BlankDeliverySheet extends StatefulWidget {
   const _BlankDeliverySheet({
     required this.saved,
@@ -905,6 +910,7 @@ class _BlankDeliverySheet extends StatefulWidget {
     required this.initialPhone,
     required this.initialAddressId,
     required this.initialDraft,
+    required this.kept,
   });
 
   final List<Address> saved;
@@ -912,16 +918,24 @@ class _BlankDeliverySheet extends StatefulWidget {
   final String initialPhone;
   final String? initialAddressId;
   final AddressDraft initialDraft;
+  final FormDraft<_BlankForm> kept;
 
   @override
   State<_BlankDeliverySheet> createState() => _BlankDeliverySheetState();
 }
 
 class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
-  late final _name = TextEditingController(text: widget.initialName);
-  late final _phone = TextEditingController(text: widget.initialPhone.isNotEmpty ? widget.initialPhone : '+992 ');
-  late String? _selectedId = widget.saved.any((a) => a.id == widget.initialAddressId) ? widget.initialAddressId : null;
-  late AddressDraft _draft = widget.initialDraft;
+  late final _BlankForm _start = widget.kept.value ??
+      (
+        name: widget.initialName,
+        phone: widget.initialPhone.isNotEmpty ? widget.initialPhone : '+992 ',
+        addressId: widget.initialAddressId,
+        draft: widget.initialDraft,
+      );
+  late final _name = TextEditingController(text: _start.name);
+  late final _phone = TextEditingController(text: _start.phone);
+  late String? _selectedId = widget.saved.any((a) => a.id == _start.addressId) ? _start.addressId : null;
+  late AddressDraft _draft = _start.draft;
   String? _nameErr;
   String? _phoneErr;
   String? _addrErr;
@@ -931,6 +945,11 @@ class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
     _name.dispose();
     _phone.dispose();
     super.dispose();
+  }
+
+  void _change(VoidCallback fn) {
+    setState(fn);
+    widget.kept.keep((name: _name.text, phone: _phone.text, addressId: _selectedId, draft: _draft));
   }
 
   void _save() {
@@ -950,6 +969,7 @@ class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
       _addrErr = ae;
     });
     if (ne != null || pe != null || ae != null) return;
+    widget.kept.forget();
     Navigator.of(context).pop(
       _BlankDelivery(
         name: name.isEmpty ? null : name,
@@ -973,7 +993,7 @@ class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
           maxLength: 80,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
-          onChanged: (_) => setState(() => _nameErr = null),
+          onChanged: (_) => _change(() => _nameErr = null),
         ),
         const SizedBox(height: 12),
         AppTextField(
@@ -984,18 +1004,18 @@ class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
           inputFormatters: [PhoneInputFormatter()],
           style: tabular(AppText.input),
           textInputAction: TextInputAction.next,
-          onChanged: (_) => setState(() => _phoneErr = null),
+          onChanged: (_) => _change(() => _phoneErr = null),
         ),
         const SizedBox(height: 14),
         AddressChoice(
           saved: widget.saved,
           selectedId: _selectedId,
-          onSelect: (id) => setState(() {
+          onSelect: (id) => _change(() {
             _selectedId = id;
             _addrErr = null;
           }),
           draft: _draft,
-          onDraftChanged: (d) => setState(() {
+          onDraftChanged: (d) => _change(() {
             _draft = d;
             _addrErr = null;
           }),

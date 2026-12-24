@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,11 +61,15 @@ class _QuantityStepperState extends State<QuantityStepper> {
   bool _flash = false;
   Timer? _delay;
   Timer? _repeat;
+  Offset? _downAt;
 
   @override
   void didUpdateWidget(QuantityStepper old) {
     super.didUpdateWidget(old);
-    if (old.value != widget.value) _value = widget.value;
+    // не сохранилось — родитель вернул прежнее число, показываем его
+    _value = widget.value;
+    // отключили посреди удержания (заказ подтверждается) — число больше не растёт
+    if (widget.disabled) _stop();
   }
 
   @override
@@ -77,6 +82,7 @@ class _QuantityStepperState extends State<QuantityStepper> {
     _delay?.cancel();
     _repeat?.cancel();
     _delay = _repeat = null;
+    _downAt = null;
   }
 
   bool _stepBy(double delta) {
@@ -97,16 +103,24 @@ class _QuantityStepperState extends State<QuantityStepper> {
     return true;
   }
 
-  void _start(double delta) {
+  /// Палец ушёл с кнопки: это прокрутка, а не удержание.
+  void _moved(PointerMoveEvent e) {
+    if (_downAt != null && (e.position - _downAt!).distance > kTouchSlop) _stop();
+  }
+
+  void _start(double delta, Offset at) {
     if (widget.disabled) return;
     _stop();
+    _downAt = at;
     // Удаление — не по касанию, а по завершённому тапу (см. onTap кнопки): иначе степпер исчезает
     // под пальцем, и отпускание засчитывается тапом по карточке товара — открывается товар.
     if (delta < 0 && widget.onRemove != null && _value - widget.step < widget.min - 1e-9) return;
     if (!_stepBy(delta)) return;
     _delay = Timer(_holdDelay, () {
       _repeat = Timer.periodic(_holdInterval, (_) {
-        if (!mounted || !_stepBy(delta)) _stop();
+        final app = WidgetsBinding.instance.lifecycleState;
+        final active = app == null || app == AppLifecycleState.resumed;
+        if (!mounted || !active || !_stepBy(delta)) _stop();
       });
     });
   }
@@ -137,7 +151,8 @@ class _QuantityStepperState extends State<QuantityStepper> {
         button: true,
         label: label,
         child: Listener(
-          onPointerDown: (_) => _start(delta),
+          onPointerDown: (e) => _start(delta, e.position),
+          onPointerMove: _moved,
           onPointerUp: (_) => _stop(),
           onPointerCancel: (_) => _stop(),
           child: Material(

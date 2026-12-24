@@ -19,10 +19,12 @@ import '../../data/models/order.dart';
 import '../../data/repositories/lists_repo.dart';
 import '../../data/repositories/profile_repo.dart';
 import '../../shared/widgets/widgets.dart';
+import '../home/contact_draft.dart';
 import '../orders/cancel_order.dart';
 import '../orders/delivery_time.dart';
 import '../orders/order_widgets.dart';
 import '../orders/orders_providers.dart';
+import '../selection/pending_quantities.dart';
 import '../selection/selection_item_card.dart';
 import '../selection/selection_screen.dart' show defaultSelectionAddressId, mergeSelection, usableOrderAddress;
 import 'chat_controller.dart';
@@ -54,6 +56,8 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
   List<PriceChange>? _changes;
   String _itemsSig = '';
   int _seq = 0;
+  late PendingQuantities _qty;
+  Object? _shownError;
 
   /// ID выбранного сохранённого адреса (если пользователь переключил или подставился по умолчанию).
   String? _selectedAddressId;
@@ -68,17 +72,62 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
   String get _token => widget.meta.token ?? '';
   ListsRepo get _repo => ref.read(listsRepoProvider);
 
+  /// Ничего не правят и не сохраняют: карточку можно перечитать с сервера.
+  bool get _idle => !_confirming && _busy.isEmpty && _qty.isEmpty;
+
+  PendingQuantities _quantities() {
+    final repo = _repo;
+    final token = _token;
+    return PendingQuantities(
+      send: (id, q) async {
+        _seq++;
+        final d = await repo.setItemQty(token, id, q);
+        if (mounted && token == _token) _apply(d);
+      },
+      savedOf: (id) => _s?.items.where((i) => i.id == id).firstOrNull?.quantity,
+      onChanged: () => setState(() {}),
+      onFailed: _failed,
+      onRolledBack: () => _load(silent: true),
+    );
+  }
+
+  /// Одна и та же причина — одна подсказка, даже если следом нажали «Подтвердить».
+  void _failed(Object e) {
+    if (!mounted || identical(e, _shownError)) return;
+    _shownError = e;
+    showToast(context, errorText(e), tone: ToastTone.error);
+  }
+
+  /// «Проверьте заказ» должен открыться уже с тем количеством, которое видно здесь.
+  Future<void> _openFull(String token) async {
+    try {
+      await _qty.save();
+    } catch (e) {
+      _failed(e);
+    }
+    if (mounted) widget.onOpenFull?.call(token);
+  }
+
   @override
   void initState() {
     super.initState();
+    _qty = _quantities();
     _seedDefaults(null);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _qty.dispose();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant InlineSelectionCard old) {
     super.didUpdateWidget(old);
     if (old.meta.token != widget.meta.token) {
+      _qty.dispose();
+      _qty = _quantities();
       _s = null;
       _error = null;
       _changes = null;
@@ -143,12 +192,13 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
   /// Карточка не должна отстать от переписки; завершённые заказы уже не меняются.
   @override
   void liveRefresh() {
-    if (_s != null && !_confirming && _busy.isEmpty && !_s!.status.isFinished) _load(silent: true);
+    if (_s != null && _idle && !_s!.status.isFinished) _load(silent: true);
   }
 
   Future<void> _cancel(OrderView s) async {
     final d = await cancelOrderWithConfirm(context, ref, id: s.id, number: s.number, token: _token);
     if (d == null || !mounted) return;
+    _qty.clear();
     _seq++;
     _apply(d);
   }
@@ -203,13 +253,14 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
   Future<void> _edit(String itemId, Future<OrderView> Function() call) async {
     if (_busy.contains(itemId) || _confirming) return;
     setState(() => _busy.add(itemId));
-    _seq++;
     try {
+      await _qty.save();
+      _seq++;
       final d = await call();
       if (!mounted) return;
       _apply(d);
     } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+      _failed(e);
     } finally {
       if (mounted) setState(() => _busy.remove(itemId));
     }
@@ -228,6 +279,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
       builder: (ctx) => _DeliverySheetBody(
         initialAddress: AddressDraft(text: activeSaved?.text ?? _address, landmark: activeSaved?.landmark ?? _landmark, point: _point),
         initialPhone: _phone.isNotEmpty ? _phone : '+992 ',
+        kept: FormDraft(ref, 'chat.$_token'),
         submitLabel: ctx.t(confirmAfter ? 'app.account.chat.addressSheetConfirm' : 'app.account.chat.addressSheetSave'),
       ),
     );
@@ -293,6 +345,10 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
     final confirmedHere = ref.read(confirmedHereProvider)..add(s.id);
     var ok = false;
     try {
+      // подтверждаем ровно то количество, которое видно на экране
+      await _qty.save();
+      if (!mounted) return;
+      _seq++;
       // ТЗ v2, часть 2: без SMS-кода. Если выбран сохранённый адрес — передаём `addressId`.
       final d = await _repo.confirmSelection(
         _token,
@@ -329,10 +385,8 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
       if (!mounted) return;
       setState(() => _changes = e.changes);
       if (e.order != null) _apply(e.order!, keepChanges: true);
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.message, tone: ToastTone.error);
     } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+      _failed(e);
     } finally {
       if (!ok) confirmedHere.remove(s.id);
       if (mounted) setState(() => _confirming = false);
@@ -343,14 +397,14 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
   Widget build(BuildContext context) {
     ref.listen<AsyncValue<OrderChangedEvent>>(orderChangedStreamProvider, (_, next) {
       final e = next.value;
-      if (e != null && e.id == _s?.id && !_confirming && _busy.isEmpty) _load(silent: true);
+      if (e != null && e.id == _s?.id && _idle) _load(silent: true);
     });
     ref.listen<int>(reconnectProvider, (_, _) {
-      if (!_confirming && _busy.isEmpty) _load(silent: true);
+      if (_idle) _load(silent: true);
     });
     ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
 
-    final s = _s;
+    final s = _s == null ? null : _qty.applyTo(_s!);
     if (s == null) {
       return _FallbackView(meta: widget.meta, loading: _loading, hasError: _error != null, onRetry: _load, onOpen: widget.onOpenFull);
     }
@@ -385,13 +439,6 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
                 style: AppText.cardTitle,
               ),
             ),
-            if (widget.onOpenFull != null && _token.isNotEmpty)
-              AppButton(
-                label: context.t('app.account.chat.orderDetails'),
-                variant: AppButtonVariant.ghost,
-                size: AppButtonSize.sm,
-                onPressed: () => widget.onOpenFull!(_token),
-              ),
           ],
         ),
         if (_changes != null) ...[const SizedBox(height: 8), _InlineChangesAlert(changes: _changes!, lang: lang)],
@@ -408,7 +455,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
               key: ValueKey('chat-sel-item-${s.activeItems[idx].id}'),
               item: s.activeItems[idx],
               busy: _busy.contains(s.activeItems[idx].id),
-              onQuantity: (v) => _edit(s.activeItems[idx].id, () => _repo.setItemQty(_token, s.activeItems[idx].id, v)),
+              onQuantity: _confirming ? null : (v) => _qty.set(s.activeItems[idx].id, v),
               onRemove: () => _edit(s.activeItems[idx].id, () => _repo.removeItem(_token, s.activeItems[idx].id)),
               onPickVariant: (pid) => _edit(s.activeItems[idx].id, () => _repo.replaceItem(_token, s.activeItems[idx].id, pid)),
             ),
@@ -508,7 +555,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
               variant: AppButtonVariant.outline,
               size: AppButtonSize.md,
               expand: true,
-              onPressed: _confirming || widget.onOpenFull == null ? null : () => widget.onOpenFull!(s.token),
+              onPressed: _confirming || widget.onOpenFull == null ? null : () => unawaited(_openFull(s.token)),
             );
             if (box.maxWidth < 330 * scale) {
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [approveBtn, const SizedBox(height: 8), editBtn]);
@@ -621,7 +668,7 @@ class _InlineItemRow extends StatelessWidget {
 
   final OrderItem item;
   final bool busy;
-  final ValueChanged<double> onQuantity;
+  final ValueChanged<double>? onQuantity;
   final VoidCallback onRemove;
   final ValueChanged<String> onPickVariant;
 
@@ -698,8 +745,8 @@ class _InlineItemRow extends StatelessWidget {
                 min: i.minQty,
                 suffix: unit,
                 size: StepperSize.sm,
-                disabled: busy,
-                onChanged: onQuantity,
+                disabled: busy || onQuantity == null,
+                onChanged: (v) => onQuantity?.call(v),
                 onRemove: onRemove,
               ),
               const SizedBox(width: 8),
@@ -888,19 +935,20 @@ class _DeliveryDraft {
 }
 
 class _DeliverySheetBody extends StatefulWidget {
-  const _DeliverySheetBody({required this.initialAddress, required this.initialPhone, required this.submitLabel});
+  const _DeliverySheetBody({required this.initialAddress, required this.initialPhone, required this.submitLabel, required this.kept});
 
   final AddressDraft initialAddress;
   final String initialPhone;
   final String submitLabel;
+  final FormDraft<_DeliveryDraft> kept;
 
   @override
   State<_DeliverySheetBody> createState() => _DeliverySheetBodyState();
 }
 
 class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
-  late AddressDraft _address = widget.initialAddress;
-  late final _phone = TextEditingController(text: widget.initialPhone);
+  late AddressDraft _address = widget.kept.value?.address ?? widget.initialAddress;
+  late final _phone = TextEditingController(text: widget.kept.value?.phone ?? widget.initialPhone);
   final _addressFocus = FocusNode();
   String? _addressErr;
   String? _phoneErr;
@@ -921,6 +969,8 @@ class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
     super.dispose();
   }
 
+  void _keep() => widget.kept.keep(_DeliveryDraft(address: _address, phone: _phone.text));
+
   void _submit() {
     final ae = _address.validate(context, requireCustomLabel: false);
     final pe = phoneError(context, _phone.text);
@@ -931,6 +981,7 @@ class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
       });
       return;
     }
+    widget.kept.forget();
     Navigator.of(context).pop(_DeliveryDraft(address: _address, phone: _phone.text));
   }
 
@@ -948,6 +999,7 @@ class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
           onChanged: (d) => setState(() {
             _address = d;
             _addressErr = null;
+            _keep();
           }),
         ),
         const SizedBox(height: 12),
@@ -961,6 +1013,7 @@ class _DeliverySheetBodyState extends State<_DeliverySheetBody> {
           autofillHints: const [AutofillHints.telephoneNumber],
           style: tabular(AppText.input),
           onChanged: (_) {
+            _keep();
             if (_phoneErr != null) setState(() => _phoneErr = null);
           },
           onSubmitted: (_) => _submit(),

@@ -27,6 +27,7 @@ import '../orders/delivery_time.dart';
 import '../orders/extra_card.dart';
 import '../orders/order_widgets.dart';
 import '../orders/orders_providers.dart';
+import 'pending_quantities.dart';
 import 'product_chooser.dart';
 import 'selection_item_card.dart';
 
@@ -56,7 +57,8 @@ String? usableOrderAddress(OrderView s) {
 
 /// Ответы PATCH/POST/409 не всегда содержат поля подборки (isOwner, knownPhone, savedAddresses) —
 /// берём их из предыдущего вида (как `{...old, ...d}` в web).
-OrderView mergeSelection(OrderView fresh, OrderView? old) {
+/// [items], [itemsTotal], [total] — подменить состав и суммы (количество, которое ещё сохраняется).
+OrderView mergeSelection(OrderView fresh, OrderView? old, {List<OrderItem>? items, double? itemsTotal, double? total}) {
   if (old == null) return fresh;
   return OrderView(
     id: fresh.id,
@@ -72,16 +74,16 @@ OrderView mergeSelection(OrderView fresh, OrderView? old) {
     listPhotos: fresh.listPhotos,
     listVoice: fresh.listVoice,
     listComment: fresh.listComment,
-    items: fresh.items,
+    items: items ?? fresh.items,
     notFound: fresh.notFound,
     picking: fresh.picking,
     sections: fresh.sections.isNotEmpty ? fresh.sections : old.sections,
-    itemsTotal: fresh.itemsTotal,
+    itemsTotal: itemsTotal ?? fresh.itemsTotal,
     deliveryFee: fresh.deliveryFee,
     pickup: fresh.pickup,
     needsTruck: fresh.needsTruck,
     truckFee: fresh.truckFee,
-    total: fresh.total,
+    total: total ?? fresh.total,
     hasWeighted: fresh.hasWeighted,
     weightPending: fresh.weightPending,
     address: fresh.address ?? old.address,
@@ -141,12 +143,29 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
   bool _confirming = false;
   String? _addressChoice; // id сохранённого адреса или '__other__'
   int _seq = 0;
+  late final PendingQuantities _qty;
 
   ListsRepo get _repo => ref.read(listsRepoProvider);
+
+  /// Ничего не правят и не сохраняют: вид можно перечитать с сервера.
+  bool get _idle => !_confirming && _busy.isEmpty && _qty.isEmpty;
 
   @override
   void initState() {
     super.initState();
+    final repo = _repo;
+    final token = widget.token;
+    _qty = PendingQuantities(
+      send: (id, q) async {
+        _seq++; // фоновая перезагрузка не должна перетереть результат правки
+        final d = await repo.setItemQty(token, id, q);
+        if (mounted) _apply(d);
+      },
+      savedOf: (id) => _s?.items.where((i) => i.id == id).firstOrNull?.quantity,
+      onChanged: () => setState(() {}),
+      onFailed: _failed,
+      onRolledBack: () => _load(silent: true),
+    );
     _phone2Focus.addListener(() {
       if (_phone2Focus.hasFocus && _phone2.text.isEmpty) _phone2.text = '+992 ';
     });
@@ -155,6 +174,7 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
 
   @override
   void dispose() {
+    _qty.dispose();
     _scroll.dispose();
     _name.dispose();
     _phone.dispose();
@@ -167,7 +187,7 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
   /// Завершённые заказы уже не меняются.
   @override
   void liveRefresh() {
-    if (!_confirming && _busy.isEmpty && !(_s?.status.isFinished ?? false)) _load(silent: true);
+    if (_idle && !(_s?.status.isFinished ?? false)) _load(silent: true);
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -244,16 +264,26 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
     return (s.phone ?? '').isNotEmpty || (s.knownPhone ?? '').isNotEmpty || (profile?.hasOrderPhone ?? false);
   }
 
+  Object? _shownError;
+
+  /// Одна и та же причина — одна подсказка, даже если следом нажали «Подтвердить».
+  void _failed(Object e) {
+    if (!mounted || identical(e, _shownError)) return;
+    _shownError = e;
+    showToast(context, errorText(e), tone: ToastTone.error);
+  }
+
   Future<void> _edit(String itemId, Future<OrderView> Function() call) async {
     if (_busy.contains(itemId)) return;
     setState(() => _busy.add(itemId));
-    _seq++; // фоновая перезагрузка не должна перетереть результат правки
     try {
+      await _qty.save();
+      _seq++;
       final d = await call();
       if (!mounted) return;
       _apply(d);
     } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+      _failed(e);
     } finally {
       if (mounted) setState(() => _busy.remove(itemId));
     }
@@ -270,14 +300,15 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
     if (pid == null || !mounted) return;
     const key = '__add__';
     setState(() => _busy.add(key));
-    _seq++;
     try {
+      await _qty.save();
+      _seq++;
       final d = await _repo.addItem(widget.token, pid, quantity: 1);
       if (!mounted) return;
       _apply(d);
       showToast(context, context.t('selection.added'), tone: ToastTone.success);
     } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+      _failed(e);
     } finally {
       if (mounted) setState(() => _busy.remove(key));
     }
@@ -329,6 +360,10 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
     final confirmedHere = ref.read(confirmedHereProvider)..add(s.id);
     var ok = false;
     try {
+      // подтверждаем ровно то количество, которое видно на экране
+      await _qty.save();
+      if (!mounted) return;
+      _seq++;
       // ТЗ v2, часть 2: одобрение без SMS-кода; addressId для сохранённого адреса.
       final d = await _repo.confirmSelection(
         widget.token,
@@ -373,10 +408,8 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
       setState(() => _changes = e.changes);
       if (e.order != null) _apply(e.order!);
       if (_scroll.hasClients) _scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve);
-    } on ApiException catch (e) {
-      if (mounted) showToast(context, e.message, tone: ToastTone.error);
     } catch (e) {
-      if (mounted) showToast(context, errorText(e), tone: ToastTone.error);
+      _failed(e);
     } finally {
       if (!ok) confirmedHere.remove(s.id);
       if (mounted) setState(() => _confirming = false);
@@ -387,12 +420,12 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
   Widget build(BuildContext context) {
     ref.listen<AsyncValue<OrderChangedEvent>>(orderChangedStreamProvider, (_, next) {
       final e = next.value;
-      if (e != null && e.id == _s?.id && !_confirming && _busy.isEmpty) _load(silent: true);
+      if (e != null && e.id == _s?.id && _idle) _load(silent: true);
     });
     ref.listen<int>(reconnectProvider, (_, _) => liveRefresh());
     ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
 
-    final s = _s;
+    final s = _shown;
     final reviewing = s != null && s.status == OrderStatus.awaitingClient && s.activeItems.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(context.t('selection.pageTitle'))),
@@ -401,8 +434,11 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
     );
   }
 
+  /// Заказ с количеством, которое выбрал клиент, даже если оно ещё сохраняется.
+  OrderView? get _shown => _s == null ? null : _qty.applyTo(_s!);
+
   Widget _body(BuildContext context) {
-    final s = _s;
+    final s = _shown;
     if (s == null && _error != null) {
       final network = _error is ApiException && (_error! as ApiException).isNetwork;
       return Center(
@@ -444,7 +480,7 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
               selection: s,
               busyIds: _busy,
               changes: _changes,
-              onQuantity: (i, v) => _edit(i.id, () => _repo.setItemQty(widget.token, i.id, v)),
+              onQuantity: _confirming ? null : (i, v) => _qty.set(i.id, v),
               onRemove: (i) => _edit(i.id, () => _repo.removeItem(widget.token, i.id)),
               onRestore: (i) => _edit(i.id, () => _repo.restoreItem(widget.token, i.id)),
               onReplace: _replace,
@@ -493,6 +529,7 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
 
   /// Ответ сервера после действия клиента: фоновое обновление, начатое раньше, его не затрёт.
   void _show(OrderView d) {
+    _qty.clear();
     _seq++;
     _apply(d);
   }

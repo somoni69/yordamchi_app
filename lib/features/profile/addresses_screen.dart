@@ -14,6 +14,7 @@ import '../../data/models/customer.dart';
 import '../../data/repositories/profile_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
+import '../home/contact_draft.dart';
 import 'profile_widgets.dart';
 
 /// Адреса доставки `/profile/addresses` (ТЗ v2: метка, адрес, ориентир, точка на карте; до 10 адресов).
@@ -183,6 +184,7 @@ class _AddressEditorSheet extends ConsumerStatefulWidget {
 class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
   AddressDraft? _draft;
   bool _isDefault = false;
+  late final _kept = FormDraft<(AddressDraft, bool)>(ref, 'address.${widget.existing?.id ?? 'new'}');
   bool _saving = false;
   String? _error;
 
@@ -191,7 +193,10 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
     super.didChangeDependencies();
     if (_draft == null) {
       final ex = widget.existing;
-      if (ex != null) {
+      if (_kept.value case (final draft, final isDefault)) {
+        _draft = draft;
+        _isDefault = isDefault;
+      } else if (ex != null) {
         _draft = AddressDraft.fromAddress(ex, context);
         _isDefault = ex.isDefault;
       } else {
@@ -200,6 +205,13 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
       }
     }
   }
+
+  void _change(AddressDraft draft, {bool? isDefault}) => setState(() {
+    _draft = draft;
+    _isDefault = isDefault ?? _isDefault;
+    _error = null;
+    _kept.keep((draft, _isDefault));
+  });
 
   Future<void> _save() async {
     final draft = _draft;
@@ -237,6 +249,7 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
           includeNulls: true,
         );
       }
+      _kept.forget();
       if (!mounted) return;
       showToast(
         context,
@@ -262,10 +275,7 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
           value: draft,
           error: _error,
           enabled: !_saving,
-          onChanged: (d) => setState(() {
-            _draft = d;
-            if (_error != null) _error = null;
-          }),
+          onChanged: _change,
           onSubmitted: _save,
         ),
         if (widget.existing == null || !widget.existing!.isDefault) ...[
@@ -273,7 +283,7 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
           MergeSemantics(
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: _saving ? null : () => setState(() => _isDefault = !_isDefault),
+              onTap: _saving ? null : () => _change(draft, isDefault: !_isDefault),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Row(
@@ -281,7 +291,7 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
                     Expanded(
                       child: Text(context.t('app.account.makeDefaultLabel'), style: AppText.text(size: 14.5, color: AppColors.ink2)),
                     ),
-                    Switch.adaptive(value: _isDefault, onChanged: _saving ? null : (v) => setState(() => _isDefault = v)),
+                    Switch.adaptive(value: _isDefault, onChanged: _saving ? null : (v) => _change(draft, isDefault: v)),
                   ],
                 ),
               ),
@@ -297,6 +307,21 @@ class _AddressEditorSheetState extends ConsumerState<_AddressEditorSheet> {
           loading: _saving,
           onPressed: _save,
         ),
+        // начали и передумали: забыть набранное, иначе оно вернётся при следующем открытии
+        if (_kept.value != null)
+          AppButton(
+            key: const ValueKey('addr-editor-cancel'),
+            size: AppButtonSize.lg,
+            label: context.t('common.cancel'),
+            variant: AppButtonVariant.ghost,
+            expand: true,
+            onPressed: _saving
+                ? null
+                : () {
+                    _kept.forget();
+                    Navigator.of(context).pop();
+                  },
+          ),
         const SizedBox(height: 8),
       ],
     );

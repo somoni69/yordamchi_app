@@ -120,6 +120,7 @@ class _ContactSheetBodyState extends ConsumerState<_ContactSheetBody> with Widge
   void initState() {
     super.initState();
     final p = ref.read(sessionProvider);
+    _kept.openFor(p?.id);
     final prefs = ref.read(deliveryPrefsProvider);
     final knownName = (widget.initialName ?? p?.name ?? prefs.name ?? '').trim();
     _name = TextEditingController(text: _kept.name ?? knownName);

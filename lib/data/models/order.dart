@@ -235,6 +235,35 @@ class OrderItem {
   /// Что показать как название: name ?? sourceLine ?? ''.
   String get displayName => name ?? sourceLine ?? '';
 
+  /// То же, с другим количеством и суммой строки.
+  OrderItem withQuantity(double quantity, double lineTotal) => OrderItem(
+    id: id,
+    position: position,
+    sourceLine: sourceLine,
+    requestedQty: requestedQty,
+    requestedUnit: requestedUnit,
+    qtyUnclear: qtyUnclear,
+    productId: productId,
+    custom: custom,
+    sectionId: sectionId,
+    name: name,
+    nameRu: nameRu,
+    nameTg: nameTg,
+    image: image,
+    unit: unit,
+    isWeighted: isWeighted,
+    price: price,
+    oldPrice: oldPrice,
+    quantity: quantity,
+    actualQuantity: actualQuantity,
+    lineTotal: lineTotal,
+    status: status,
+    score: score,
+    note: note,
+    alternatives: alternatives,
+    variants: variants,
+  );
+
   factory OrderItem.fromJson(Json j) => OrderItem(
     id: asString(j['id']),
     position: asInt(j['position']),
