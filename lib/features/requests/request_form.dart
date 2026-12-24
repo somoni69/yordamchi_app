@@ -242,6 +242,23 @@ class _RequestFormState extends ConsumerState<RequestForm> {
     }
   }
 
+  /// Форма длинная: первое поле с ошибкой прокручиваем на экран целиком, вместе с текстом под ним.
+  void _revealError(Map<String, String> errors) {
+    final first = const ['category', 'description', 'address', 'name', 'phone'].where(errors.containsKey).firstOrNull;
+    final key = ValueKey(first == 'category' ? 'rf-category-error' : 'rf-$first');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Element? field;
+      void find(Element e) {
+        if (field != null) return;
+        e.widget.key == key ? field = e : e.visitChildren(find);
+      }
+
+      context.visitChildElements(find);
+      if (field case final f?) Scrollable.ensureVisible(f, duration: AppMotion.normal, curve: AppMotion.curve, alignment: 0.1);
+    });
+  }
+
   Future<void> _submit() async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
@@ -264,6 +281,7 @@ class _RequestFormState extends ConsumerState<RequestForm> {
     );
     setState(() => _errors = e);
     if (e.isNotEmpty) {
+      _revealError(e);
       showToast(context, context.t('request.checkFields'), tone: ToastTone.error);
       return;
     }

@@ -70,6 +70,7 @@ OrderView mergeSelection(OrderView fresh, OrderView? old) {
     createdAt: fresh.createdAt ?? old.createdAt,
     listText: fresh.listText,
     listPhotos: fresh.listPhotos,
+    listVoice: fresh.listVoice,
     listComment: fresh.listComment,
     items: fresh.items,
     notFound: fresh.notFound,
@@ -77,6 +78,7 @@ OrderView mergeSelection(OrderView fresh, OrderView? old) {
     sections: fresh.sections.isNotEmpty ? fresh.sections : old.sections,
     itemsTotal: fresh.itemsTotal,
     deliveryFee: fresh.deliveryFee,
+    pickup: fresh.pickup,
     needsTruck: fresh.needsTruck,
     truckFee: fresh.truckFee,
     total: fresh.total,
@@ -744,6 +746,7 @@ class SelectionReview extends StatelessWidget {
                 TotalsBlock(
                   itemsTotal: s.itemsTotal,
                   deliveryFee: s.deliveryFee,
+                  pickup: s.pickup,
                   needsTruck: s.needsTruck,
                   truckFee: s.truckFee,
                   total: s.total,

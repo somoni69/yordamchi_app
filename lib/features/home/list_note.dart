@@ -24,6 +24,7 @@ import '../../data/repositories/profile_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../chat/chat_controller.dart';
+import '../chat/voice_tile.dart';
 import '../orders/addition_sheet.dart';
 import '../orders/orders_providers.dart';
 import 'contact_draft.dart';
@@ -83,7 +84,7 @@ class ListNote extends ConsumerStatefulWidget {
   /// После отправки (по умолчанию — переход в чат при [sendViaChat] или на экран заказа).
   final ValueChanged<OrderView>? onSent;
 
-  /// Отправлять бланк через чат (`POST /lists` или `POST /chat/messages` для вопроса/голоса).
+  /// Отправлять бланк через чат (`POST /lists`, вопрос — `POST /chat/messages`).
   final bool sendViaChat;
 
   /// Строка из пустого поиска (`/blank?add=…`) — дописывается в черновик без дублей.
@@ -119,6 +120,9 @@ class _ListNoteState extends ConsumerState<ListNote> {
   bool _busy = false;
   bool _recording = false;
   int _recordSeconds = 0;
+
+  /// Готовая запись (файл, секунды): ждёт «Отправить» и не теряется, если закрыли шторку или пропала связь.
+  (String, int)? _rec;
   Timer? _recordTimer;
   String? _errorKey;
   String? _lastAppliedAdd;
@@ -173,6 +177,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
   @override
   void dispose() {
     _recordTimer?.cancel();
+    _dropRec();
     _text.dispose();
     _comment.dispose();
     _textFocus.dispose();
@@ -180,7 +185,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
   }
 
   Future<void> _startVoice() async {
-    if (_busy || _recording) return;
+    if (_busy || _recording || _rec != null) return;
     FocusScope.of(context).unfocus();
     unawaited(ref.read(voicePlayerProvider.notifier).stop());
     final status = await ref.read(voiceRecorderProvider).start();
@@ -208,6 +213,17 @@ class _ListNoteState extends ConsumerState<ListNote> {
         unawaited(_stopVoice(toastOnShort: false));
       }
     });
+  }
+
+  void _dropRec() {
+    final rec = _rec;
+    _rec = null;
+    if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
+  }
+
+  void _removeRec() {
+    unawaited(ref.read(voicePlayerProvider.notifier).stop());
+    setState(_dropRec);
   }
 
   Future<void> _cancelVoice() async {
@@ -240,7 +256,8 @@ class _ListNoteState extends ConsumerState<ListNote> {
       if (toastOnShort) showToast(context, context.t('app.account.chat.voiceTooShort'));
       return null;
     }
-    return (path, duration);
+    setState(() => _rec = (path, duration));
+    return _rec;
   }
 
   Future<void> _editDelivery() async {
@@ -318,19 +335,21 @@ class _ListNoteState extends ConsumerState<ListNote> {
     }
   }
 
-  /// Список ушёл: поле пустое, повторная отправка голосового не создаст второй заказ.
+  /// Список ушёл: поле пустое, запись удалена.
   void _clearNote() {
     _text.clear();
     _persistDraft('');
     _comment.clear();
     _photos.clear();
+    _dropRec();
     _showComment = false;
   }
 
   Future<void> _submit() async {
     if (_busy) return;
-    final rec = _recording ? await _stopVoice(toastOnShort: false) : null;
+    final rec = _recording ? await _stopVoice(toastOnShort: false) : _rec;
     if (!mounted) return;
+    if (rec != null) unawaited(ref.read(voicePlayerProvider.notifier).stop());
     final text = _text.text.trim();
     if (text.isEmpty && _photos.isEmpty && rec == null) {
       setState(() => _errorKey = 'note.empty');
@@ -339,22 +358,20 @@ class _ListNoteState extends ConsumerState<ListNote> {
     }
     FocusScope.of(context).unfocus();
 
-    final isQuestion = text.isNotEmpty && _photos.isEmpty && isQuestionLine(text);
+    // Только вопрос текстом: фото и голосовое — это список.
+    final isQuestion = text.isNotEmpty && _photos.isEmpty && rec == null && isQuestionLine(text);
     final sendViaChat = widget.sendViaChat && widget.onSent == null;
 
     // Прежний заказ не доставлен: добавить товары к нему (доставка одна) или оформить новый.
     OpenOrder? addTo;
     var newOrder = false;
-    if (sendViaChat && !isQuestion && (text.isNotEmpty || _photos.isNotEmpty)) {
+    if (sendViaChat && !isQuestion) {
       setState(() => _busy = true);
       final open = await fetchOpenOrder(ref);
       if (!mounted) return;
       setState(() => _busy = false);
       final answer = await askOpenOrder(context, open);
-      if (answer == null || !mounted) {
-        if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
-        return;
-      }
+      if (answer == null || !mounted) return;
       addTo = answer.addTo;
       newOrder = answer.newOrder;
     }
@@ -381,10 +398,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
           initialPhone: widget.fallbackPhone ?? profile?.effectivePhoneFormatted ?? prefs.phone,
           savedAddresses: widget.savedAddresses,
         );
-        if (res == null || !mounted) {
-          if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
-          return;
-        }
+        if (res == null || !mounted) return;
         d = _BlankDelivery(
           name: res.name,
           phone: res.phone,
@@ -419,22 +433,26 @@ class _ListNoteState extends ConsumerState<ListNote> {
           );
         }
 
-        // 1) Список/фото → POST /lists; 2) Вопрос со знаком «?» (без фото) или чистое голосовое → POST /chat/messages.
+        // 1) Список текстом, фото или голосом → POST /lists, сразу заказ; 2) вопрос со знаком «?» → POST /chat/messages.
         if (addTo != null) {
           await ref.read(listsRepoProvider).sendList(
             text: text,
             comment: _showComment ? _comment.text : null,
             photos: List.of(_photos),
+            voicePath: rec?.$1,
+            voiceDuration: rec?.$2,
             addToOrderId: addTo.id,
             repeatOfId: repeatOfId,
           );
           if (!mounted) return;
           _clearNote();
-        } else if ((text.isNotEmpty && !isQuestion) || _photos.isNotEmpty) {
+        } else if (!isQuestion) {
           await ref.read(listsRepoProvider).sendList(
             text: text,
             comment: _showComment ? _comment.text : null,
             photos: List.of(_photos),
+            voicePath: rec?.$1,
+            voiceDuration: rec?.$2,
             name: d?.name,
             phone: d?.phone,
             addressId: chosenId,
@@ -456,17 +474,11 @@ class _ListNoteState extends ConsumerState<ListNote> {
           );
         }
 
-        if (isQuestion || rec != null) {
-          await ref.read(chatControllerProvider.notifier).send(
-            text: isQuestion ? text : null,
-            voicePath: rec?.$1,
-            voiceDuration: rec?.$2,
-          );
+        if (isQuestion) {
+          await ref.read(chatControllerProvider.notifier).send(text: text);
           if (!mounted) return;
-          if (isQuestion) {
-            _text.clear();
-            _persistDraft('');
-          }
+          _text.clear();
+          _persistDraft('');
         }
 
         if (!mounted) return;
@@ -489,7 +501,14 @@ class _ListNoteState extends ConsumerState<ListNote> {
       } else {
         final order = await ref
             .read(listsRepoProvider)
-            .sendList(text: text, comment: _showComment ? _comment.text : null, photos: List.of(_photos), repeatOfId: repeatOfId);
+            .sendList(
+              text: text,
+              comment: _showComment ? _comment.text : null,
+              photos: List.of(_photos),
+              voicePath: rec?.$1,
+              voiceDuration: rec?.$2,
+              repeatOfId: repeatOfId,
+            );
         if (!mounted) return;
         _clearNote();
         setState(() => _busy = false);
@@ -504,8 +523,6 @@ class _ListNoteState extends ConsumerState<ListNote> {
       if (!mounted) return;
       setState(() => _busy = false);
       showToast(context, errorText(e), tone: ToastTone.error);
-    } finally {
-      if (rec != null) unawaited(File(rec.$1).delete().then((_) {}, onError: (_) {}));
     }
   }
 
@@ -633,7 +650,28 @@ class _ListNoteState extends ConsumerState<ListNote> {
                     child: _NoteRecordingBar(
                       seconds: _recordSeconds,
                       onCancel: _cancelVoice,
-                      onStop: () => unawaited(_submit()),
+                      onStop: () => unawaited(_stopVoice()),
+                    ),
+                  )
+                else if (_rec case final rec?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Container(
+                      key: const ValueKey('list-note-recorded'),
+                      padding: const EdgeInsets.fromLTRB(6, 8, 14, 8),
+                      decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(AppRadii.button)),
+                      child: Row(
+                        children: [
+                          AppIconButton(
+                            icon: LucideIcons.trash2,
+                            tooltip: context.t('note.voiceRemove'),
+                            variant: AppButtonVariant.danger,
+                            onPressed: _busy ? null : _removeRec,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: VoiceTile(url: '$kLocalAudio${rec.$1}', duration: rec.$2, maxWidth: double.infinity)),
+                        ],
+                      ),
                     ),
                   ),
                 if (widget.showCommentButton && _showComment)
@@ -696,7 +734,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
                             variant: AppButtonVariant.outline,
                             size: AppButtonSize.md,
                             expand: true,
-                            onPressed: _busy || _recording ? null : _startVoice,
+                            onPressed: _busy || _recording || _rec != null ? null : _startVoice,
                           );
                           final scale = MediaQuery.textScalerOf(context).scale(1);
                           if (box.maxWidth < 300 * scale) {
@@ -1078,40 +1116,49 @@ class _NoteRecordingBar extends StatelessWidget {
         color: AppColors.surface2,
         borderRadius: BorderRadius.circular(AppRadii.button),
       ),
-      child: Row(
-        children: [
-          AppIconButton(
-            icon: LucideIcons.trash2,
-            tooltip: context.t('note.voiceRemove'),
-            variant: AppButtonVariant.danger,
-            onPressed: onCancel,
-          ),
-          const SizedBox(width: 8),
-          Container(
-            width: 9,
-            height: 9,
-            decoration: const BoxDecoration(color: AppColors.pomegranate, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Text(formatDuration(seconds), style: tabular(AppText.text(size: 15, weight: FontWeight.w700, color: AppColors.ink))),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              context.t('note.voiceSpeak'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.text(size: 14, color: AppColors.ink2),
-            ),
-          ),
-          const SizedBox(width: 6),
-          AppButton(
-            label: context.t('note.voiceStop'),
-            icon: LucideIcons.square,
-            size: AppButtonSize.sm,
-            variant: AppButtonVariant.outline,
-            onPressed: onStop,
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Узкий экран или крупный шрифт: остаются время и «Готово».
+          final narrow = box.maxWidth < 300 * MediaQuery.textScalerOf(context).scale(1);
+          return Row(
+            children: [
+              AppIconButton(
+                icon: LucideIcons.trash2,
+                tooltip: context.t('note.voiceRemove'),
+                variant: AppButtonVariant.danger,
+                onPressed: onCancel,
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(color: AppColors.pomegranate, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Text(formatDuration(seconds), style: tabular(AppText.text(size: 15, weight: FontWeight.w700, color: AppColors.ink))),
+              const SizedBox(width: 8),
+              if (narrow)
+                const Spacer()
+              else
+                Expanded(
+                child: Text(
+                  context.t('note.voiceSpeak'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.text(size: 14, color: AppColors.ink2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              AppButton(
+                label: context.t('note.voiceStop'),
+                icon: narrow ? null : LucideIcons.square,
+                size: AppButtonSize.sm,
+                variant: AppButtonVariant.outline,
+                onPressed: onStop,
+              ),
+            ],
+          );
+        },
       ),
     );
   }

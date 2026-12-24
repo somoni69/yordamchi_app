@@ -17,7 +17,7 @@ const double kGridGap = 10;
 
 /// Высота карточки товара по ширине колонки: квадрат фото + блок цены/названия/кнопки.
 double productCardExtent(BuildContext context, double tileWidth) =>
-    tileWidth + MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4).scale(176);
+    tileWidth + MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4).scale(196);
 
 /// Карточка товара, связанная с корзиной.
 class CartProductCard extends ConsumerWidget {

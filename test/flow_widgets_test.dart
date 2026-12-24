@@ -156,6 +156,8 @@ class FakeListsRepo extends ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     sent.add(text);
     return OrderView.fromJson({...sampleSelectionJson(status: 'LIST_RECEIVED'), 'id': 'new1'});

@@ -32,10 +32,9 @@ import 'chat_widgets.dart';
 /// позиции с фото/ценой/степпером/удалением, варианты брендов (кроме ручных позиций),
 /// чек, выбор сохранённого адреса (`addressId`), одобрение в 1 тап БЕЗ SMS и «Изменить» в чат.
 class InlineSelectionCard extends ConsumerStatefulWidget {
-  const InlineSelectionCard({super.key, required this.meta, this.onEditInChat, this.onOpenFull, this.onOpenOrder});
+  const InlineSelectionCard({super.key, required this.meta, this.onOpenFull, this.onOpenOrder});
 
   final ChatMeta meta;
-  final VoidCallback? onEditInChat;
   final ValueChanged<String>? onOpenFull;
   final ValueChanged<String>? onOpenOrder;
 
@@ -449,6 +448,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
           TotalsBlock(
             itemsTotal: s.itemsTotal,
             deliveryFee: s.deliveryFee,
+            pickup: s.pickup,
             needsTruck: s.needsTruck,
             truckFee: s.truckFee,
             total: s.total,
@@ -500,6 +500,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
                     loading: _confirming,
                     onPressed: canApprove ? _approve : null,
                   );
+            // «Проверьте заказ»: там меняют количество, заменяют и убирают товары.
             final editBtn = AppButton(
               key: const ValueKey('chat-sel-edit'),
               label: context.t('app.account.chat.edit'),
@@ -507,7 +508,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
               variant: AppButtonVariant.outline,
               size: AppButtonSize.md,
               expand: true,
-              onPressed: _confirming ? null : widget.onEditInChat,
+              onPressed: _confirming || widget.onOpenFull == null ? null : () => widget.onOpenFull!(s.token),
             );
             if (box.maxWidth < 330 * scale) {
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [approveBtn, const SizedBox(height: 8), editBtn]);

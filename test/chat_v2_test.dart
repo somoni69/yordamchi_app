@@ -210,6 +210,8 @@ class _V2ListsRepo extends ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     sentListText = text;
     submittedName = name;

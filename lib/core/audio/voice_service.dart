@@ -117,6 +117,9 @@ class VoicePlaybackState {
   );
 }
 
+/// Приставка к пути записи, которая ещё не отправлена: играет файл с телефона.
+const String kLocalAudio = 'file:';
+
 /// Абсолютный URL аудио (сервер может отдать `/uploads/voice/...`).
 String resolveAudioUrl(String raw) {
   final t = raw.trim();
@@ -189,8 +192,7 @@ class VoicePlayerController extends Notifier<VoicePlaybackState> {
       }
       await p.stop();
       state = VoicePlaybackState(url: rawUrl, loading: true);
-      final resolved = resolveAudioUrl(rawUrl);
-      await p.play(UrlSource(resolved));
+      await p.play(rawUrl.startsWith(kLocalAudio) ? DeviceFileSource(rawUrl.substring(kLocalAudio.length)) : UrlSource(resolveAudioUrl(rawUrl)));
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('VoicePlayer error: $e');

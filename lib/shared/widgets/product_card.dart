@@ -74,6 +74,7 @@ class ProductCard extends StatelessWidget {
     final p = product;
     final unit = unitLabel(p.unit, lang);
     final discount = p.discountPercent ?? 0;
+    final (:title, :size) = splitSize(p.name);
 
     return Material(
       color: AppColors.surface,
@@ -148,9 +149,31 @@ class ProductCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
+                    // Место всегда под три строки: карточки в ряду одной высоты.
                     SizedBox(
-                      height: 2 * 14.5 * 1.3,
-                      child: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.productName),
+                      height: (MediaQuery.textScalerOf(context).scale(14.5) * 1.3).ceilToDouble() * 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            semanticsLabel: p.name,
+                            maxLines: size.isEmpty ? 3 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.productName,
+                          ),
+                          if (size.isNotEmpty)
+                            ExcludeSemantics(
+                              child: Text(
+                                size,
+                                key: const ValueKey('product-size'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.productName.copyWith(color: AppColors.ink2),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

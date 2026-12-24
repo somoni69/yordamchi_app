@@ -238,6 +238,7 @@ class ChatState {
     this.work,
     this.waiting,
     this.deliveryFee,
+    this.answerMin,
   });
 
   final bool started;
@@ -260,6 +261,9 @@ class ChatState {
 
   /// Цена ещё одной доставки.
   final double? deliveryFee;
+
+  /// За сколько минут отвечает оператор (null — старый API).
+  final int? answerMin;
 
   ChatState copyWith({
     bool? started,
@@ -286,6 +290,7 @@ class ChatState {
     work: work ?? this.work,
     waiting: waiting ?? this.waiting,
     deliveryFee: deliveryFee,
+    answerMin: answerMin,
   );
 
   factory ChatState.fromJson(Json j) {
@@ -304,6 +309,7 @@ class ChatState {
       work: asMapOrNull(j['work']) == null ? null : WorkStatus.fromJson(asMap(j['work'])),
       waiting: j['waiting'] == null ? null : asBool(j['waiting']),
       deliveryFee: asDoubleOrNull(j['deliveryFee']),
+      answerMin: asIntOrNull(j['answerMin']),
     );
   }
 }

@@ -64,6 +64,8 @@ class _TrackingListsRepo extends ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     sendListCalls++;
     return orderView!;

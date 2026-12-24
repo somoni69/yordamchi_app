@@ -14,7 +14,7 @@ Future<MultipartFile> photoPart(String path) {
   return MultipartFile.fromFile(path, filename: name, contentType: DioMediaType('image', subtype));
 }
 
-/// MultipartFile для голосового сообщения (`POST /chat/messages`, поле `voice`).
+/// MultipartFile для голосового сообщения (`POST /chat/messages` и `POST /lists`, поле `voice`).
 Future<MultipartFile> audioPart(String path) {
   final name = path.split(RegExp(r'[\\/]')).last;
   final ext = name.contains('.') ? name.split('.').last.toLowerCase() : 'm4a';

@@ -170,4 +170,11 @@ No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not lo
 - `POST /selections/{token}/extra` `{action: confirm|decline, total}`; 409 `PRICES_CHANGED` with the new `order`.
 - `POST /selections/{token}/confirm` also takes `lat`, `lng`.
 - OrderView: `deliverAt`, `deliverInMin`, `extra {state: picking|sent, sentAt, items, rest, added, total}`; list rows: `deliverAt`, `deliverInMin`, `extra`.
+- OrderView `pickup`: the client took the order themself, no delivery in the total («Самовывоз»).
 - Chat: state `waiting`, `deliveryFee`; meta `kind: extra` (`token`, `sentAt`), `kind: cancel` (`orders`, web only), `byClient`, `orderCancelled`, `event: confirmed`.
+
+## Additions 24.12.2026 (review 8)
+
+- `POST /lists` also takes `voice` (one file, up to 5 MB) and `voiceDuration` (seconds), alone or with `text` and `photos`: an order at once. An API without it rejects the file with 400.
+- `POST /chat/messages` with `voice` stays a message; the operator makes it a list.
+- OrderView `listVoice [{url, duration}]`; order list rows `voice`; chat state `answerMin`.

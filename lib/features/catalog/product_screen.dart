@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -109,15 +111,8 @@ class _ProductBody extends ConsumerWidget {
                     ),
                   ),
                 const SizedBox(height: 6),
-                Text(p.name, style: AppText.pageTitle),
-                if ((p.brand ?? '').trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '${context.t('product.brand')}: ${p.brand!.trim()}',
-                    style: AppText.text(size: 14.5, weight: FontWeight.w500, color: AppColors.ink2),
-                  ),
-                ],
-                const SizedBox(height: 14),
+                Text(keepUnits(p.name), style: AppText.pageTitle),
+                const SizedBox(height: 10),
                 Wrap(
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 10,
@@ -141,6 +136,13 @@ class _ProductBody extends ConsumerWidget {
                     if ((p.discountPercent ?? 0) > 0) AppBadge(label: '−${p.discountPercent}%', tone: BadgeTone.apricot),
                   ],
                 ),
+                if ((p.brand ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '${context.t('product.brand')}: ${p.brand!.trim()}',
+                    style: AppText.text(size: 14.5, weight: FontWeight.w500, color: AppColors.ink2),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -271,59 +273,63 @@ class _GalleryState extends State<_Gallery> {
     final urls = _imageUrls(p);
     final discount = p.discountPercent ?? 0;
 
-    return AspectRatio(
-      aspectRatio: 1,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: const RadialGradient(colors: [Color(0xFFFFFFFF), AppColors.surface2], radius: 0.9),
-            border: Border.all(color: AppColors.line),
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (urls.isEmpty)
-                const Center(child: Icon(LucideIcons.imageOff, size: 48, color: AppColors.ink3))
-              else
-                PageView.builder(
-                  controller: _page,
-                  itemCount: urls.length,
-                  onPageChanged: (i) => setState(() => _index = i),
-                  itemBuilder: (context, i) => Semantics(
-                    image: true,
-                    button: true,
-                    label: '${p.name} — ${context.t('app.shop.photoOf', {'n': i + 1, 'total': urls.length})}',
-                    child: GestureDetector(
-                      onTap: () => _openFullscreen(context, urls, i, p.name),
-                      child: Padding(
-                        padding: const EdgeInsets.all(28),
-                        child: NetImage(url: urls[i], fit: BoxFit.contain, background: Colors.transparent, placeholderIconSize: 40),
+    // Не выше 35% экрана: название и цена видны без прокрутки.
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.35;
+    return LayoutBuilder(
+      builder: (context, box) => SizedBox(
+        height: math.min(box.maxWidth, maxHeight),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: const RadialGradient(colors: [Color(0xFFFFFFFF), AppColors.surface2], radius: 0.9),
+              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(28),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (urls.isEmpty)
+                  const Center(child: Icon(LucideIcons.imageOff, size: 48, color: AppColors.ink3))
+                else
+                  PageView.builder(
+                    controller: _page,
+                    itemCount: urls.length,
+                    onPageChanged: (i) => setState(() => _index = i),
+                    itemBuilder: (context, i) => Semantics(
+                      image: true,
+                      button: true,
+                      label: '${p.name} — ${context.t('app.shop.photoOf', {'n': i + 1, 'total': urls.length})}',
+                      child: GestureDetector(
+                        onTap: () => _openFullscreen(context, urls, i, p.name),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: NetImage(url: urls[i], fit: BoxFit.contain, background: Colors.transparent, placeholderIconSize: 40),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (discount > 0)
-                Positioned(
-                  top: 14,
-                  left: 14,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(color: AppColors.apricot, borderRadius: BorderRadius.circular(AppRadii.pill)),
-                    child: Text('−$discount%', style: tabular(AppText.text(size: 15, weight: FontWeight.w700))),
+                if (discount > 0)
+                  Positioned(
+                    top: 14,
+                    left: 14,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(color: AppColors.apricot, borderRadius: BorderRadius.circular(AppRadii.pill)),
+                      child: Text('−$discount%', style: tabular(AppText.text(size: 15, weight: FontWeight.w700))),
+                    ),
                   ),
-                ),
-              if (urls.length > 1)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 12,
-                  child: ExcludeSemantics(
-                    child: _Dots(count: urls.length, index: _index),
+                if (urls.length > 1)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 12,
+                    child: ExcludeSemantics(
+                      child: _Dots(count: urls.length, index: _index),
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

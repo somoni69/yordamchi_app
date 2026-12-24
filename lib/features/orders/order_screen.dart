@@ -17,6 +17,7 @@ import '../../data/repositories/lists_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../chat/notify_buttons.dart';
+import '../chat/voice_tile.dart';
 import '../profile/profile_widgets.dart';
 import 'cancel_order.dart';
 import 'delivery_time.dart';
@@ -257,6 +258,27 @@ class _OrderScreenState extends ConsumerState<OrderScreen> with LiveRefresh {
                 for (var i = 0; i < visibleItems.length; i++) ...[if (i > 0) const Divider(height: 1), _OrderItemRow(item: visibleItems[i])]
             else if (listText.isNotEmpty && listText != request && !(pending && o.notFound.isNotEmpty))
               ListTextNote(text: listText),
+            if (o.listVoice.isNotEmpty) ...[
+              if (visibleItems.isNotEmpty || listText.isNotEmpty) const SizedBox(height: 12),
+              Container(
+                key: const ValueKey('order-list-voice'),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(14)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (o.status.isCollecting) ...[
+                      Text(context.t('order.voiceListening'), style: AppText.text(size: 14.5, weight: FontWeight.w600, color: AppColors.ink)),
+                      const SizedBox(height: 10),
+                    ],
+                    for (var i = 0; i < o.listVoice.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      VoiceTile(url: o.listVoice[i].url, duration: o.listVoice[i].duration, maxWidth: double.infinity),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             if (o.listPhotos.isNotEmpty) ...[const SizedBox(height: 12), PhotoStrip(urls: o.listPhotos)],
             if (request.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -278,7 +300,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> with LiveRefresh {
               ),
             ],
             if (o.notFound.isNotEmpty && pending) ...[
-              if (visibleItems.isNotEmpty || o.listPhotos.isNotEmpty || request.isNotEmpty) const SizedBox(height: 12),
+              if (visibleItems.isNotEmpty || o.listVoice.isNotEmpty || o.listPhotos.isNotEmpty || request.isNotEmpty) const SizedBox(height: 12),
               _PendingLinesBlock(items: o.notFound, waiting: o.status.isCollecting),
             ] else if (o.notFound.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -301,6 +323,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> with LiveRefresh {
               TotalsBlock(
                 itemsTotal: o.itemsTotal,
                 deliveryFee: o.deliveryFee,
+                pickup: o.pickup,
                 needsTruck: o.needsTruck,
                 truckFee: o.truckFee,
                 total: o.total,

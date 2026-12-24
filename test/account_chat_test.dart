@@ -410,7 +410,7 @@ void main() {
     expect(env.prefs.getString('ydm.delivery.landmark'), 'возле парка');
   });
 
-  testWidgets('InlineSelectionCard in chat: qty edit, address switch, edit focus, 1-tap approve at 360px in tg', (tester) async {
+  testWidgets('InlineSelectionCard in chat: qty edit, address switch, 1-tap approve at 360px in tg', (tester) async {
     useNarrowPhone(tester, height: 1100);
     final env = await TestEnv.create(profile: CustomerProfile.fromJson(sampleCustomer), session: true, lang: 'tg');
     final state = ChatState.fromJson({
@@ -450,11 +450,6 @@ void main() {
     // Переключаем сохранённый адрес на второй.
     await tester.tap(find.text('Сомони 25, офис 3'));
     await tester.pumpAndSettle();
-
-    // Кнопка «Изменить» фокусирует поле ввода и меняет подсказку.
-    await tester.tap(find.byKey(const ValueKey('chat-sel-edit')));
-    await tester.pumpAndSettle();
-    expect(find.text('Нависед, чиро иваз ё хориҷ кунем…'), findsOneWidget);
 
     // Кнопка «Одобрить» подтверждает в 1 тап на выбранный сохранённый адрес.
     await tester.tap(find.byKey(const ValueKey('chat-sel-approve')));
@@ -541,6 +536,8 @@ class _StartListsRepo extends ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     sentText = text;
     sentName = name;

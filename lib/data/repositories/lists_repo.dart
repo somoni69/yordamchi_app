@@ -46,6 +46,8 @@ class ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     final form = FormData();
     if (text != null && text.trim().isNotEmpty) form.fields.add(MapEntry('text', text.trim()));
@@ -66,6 +68,10 @@ class ListsRepo {
     if (newOrder) form.fields.add(const MapEntry('newOrder', 'true'));
     if (repeatOfId != null) form.fields.add(MapEntry('repeatOfId', repeatOfId));
     form.fields.add(MapEntry('lang', _api.lang));
+    if (voicePath != null && voicePath.isNotEmpty) {
+      form.files.add(MapEntry('voice', await audioPart(voicePath)));
+      if (voiceDuration != null) form.fields.add(MapEntry('voiceDuration', '$voiceDuration'));
+    }
     await addPhotos(form, photos);
     return _order(await _api.post('/lists', body: form, requireSession: true));
   }

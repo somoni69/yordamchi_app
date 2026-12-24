@@ -19,17 +19,21 @@ class TotalsBlock extends StatelessWidget {
     required this.deliveryFee,
     required this.total,
     this.showDelivery = true,
-    this.needsTruck = false,
+    this.pickup = false,
+    bool needsTruck = false,
     this.truckFee,
     this.truckPendingText,
     this.totalSize = 22,
     this.notes = const [],
-  });
+  }) : needsTruck = needsTruck && !pickup;
 
   final double itemsTotal;
   final double deliveryFee;
   final double total;
   final bool showDelivery;
+
+  /// Клиент забрал заказ сам: вместо цены доставки — «Самовывоз», грузовой доставки нет.
+  final bool pickup;
   final bool needsTruck;
   final double? truckFee;
   final String? truckPendingText;
@@ -61,7 +65,7 @@ class TotalsBlock extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         row(context.t('order.itemsTotal'), money(itemsTotal, lang)),
-        if (displayDelivery) row(context.t('order.delivery'), money(deliveryFee, lang)),
+        if (displayDelivery) row(context.t('order.delivery'), pickup ? context.t('order.pickup') : money(deliveryFee, lang), words: pickup),
         if (needsTruck)
           row(
             context.t('order.truckDelivery'),

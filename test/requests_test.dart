@@ -180,6 +180,29 @@ void main() {
     expect(repo.lastCreated?['address'], 'Рудаки 10, кв 5');
   });
 
+  testWidgets('RequestForm: a failed submit scrolls to the first field with an error', (tester) async {
+    useNarrowPhone(tester, height: 640);
+    final env = await TestEnv.create(profile: CustomerProfile.fromJson(sampleCustomer), session: true, lang: 'tg');
+    final section = SectionDetail.fromJson(_sampleServiceSectionJson());
+    await tester.pumpWidget(
+      env.app(
+        Scaffold(body: SingleChildScrollView(child: RequestForm(section: section, onCreated: (_) {}))),
+        overrides: [requestsRepoProvider.overrideWithValue(_FakeRequestsRepo(ApiClient(env.store)))],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Сантехник'));
+    await tester.ensureVisible(find.byKey(const ValueKey('rf-submit')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(const ValueKey('rf-description'))).bottom, lessThan(0));
+    await tester.tap(find.byKey(const ValueKey('rf-submit')));
+    await tester.pumpAndSettle();
+    final field = tester.getRect(find.byKey(const ValueKey('rf-description')));
+    expect(field.top, greaterThanOrEqualTo(0));
+    expect(field.bottom, lessThan(640));
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('SectionScreen opens RequestForm for SERVICE section', (tester) async {
     useNarrowPhone(tester, height: 1400);
     final env = await TestEnv.create(lang: 'tg');

@@ -58,6 +58,8 @@ class _Repo extends ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     sent.add({'text': text, 'addTo': addToOrderId, 'repeatOf': repeatOfId, 'addressId': addressId});
     return _order('PICKING');

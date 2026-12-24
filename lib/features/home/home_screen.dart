@@ -311,7 +311,7 @@ class _RepeatLastCardState extends ConsumerState<_RepeatLastCard> {
         key: const ValueKey('home-repeat-last'),
         art: Art.refresh,
         title: context.t('app.account.chat.repeatLast'),
-        subtitle: o.title,
+        subtitle: o.title.isEmpty && o.voice ? context.t('order.voiceList') : o.title,
         loading: _repeating,
         onTap: () => _repeat(o),
       ),

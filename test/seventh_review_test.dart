@@ -79,6 +79,8 @@ class _Repo extends ListsRepo {
     String? addToOrderId,
     String? repeatOfId,
     bool newOrder = false,
+    String? voicePath,
+    int? voiceDuration,
   }) async {
     calls.add('list:$text:$addToOrderId');
     return _order('PICKING');
@@ -509,6 +511,33 @@ void main() {
     expect(find.descendant(of: find.byType(DeliveryTimeView), matching: find.textContaining('меорем')), findsOneWidget);
     await open(DateTime.now().subtract(const Duration(minutes: 1)));
     expect(find.text('Каме дер мекунем, оператор вақти навро мегӯяд'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Pickup: the word instead of the delivery price, no truck row (360px, ru and tg)', (tester) async {
+    useNarrowPhone(tester, height: 1500);
+    for (final (lang, word) in [('ru', 'Самовывоз'), ('tg', 'Мизоҷ худаш гирифт')]) {
+      final env = await TestEnv.create(profile: CustomerProfile.fromJson(sampleCustomer), session: true, lang: lang);
+      Future<void> open(bool pickup) async {
+        await tester.pumpWidget(const SizedBox());
+        final view = _order('DELIVERED', extra: {
+          'pickup': pickup, 'deliveryFee': pickup ? 0 : 10, 'needsTruck': true, 'truckFee': 90, 'total': pickup ? 50 : 150, 'paymentMethod': 'CASH',
+        });
+        await tester.pumpWidget(
+          env.app(const OrderScreen(id: 'o1'), overrides: [listsRepoProvider.overrideWithValue(_Repo(ApiClient(env.store), view: view)), _noOrderEvents]),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      final truck = find.text(lang == 'ru' ? 'Грузовая доставка' : 'Расонидан бо мошини боркаш');
+      await open(true);
+      expect(find.text(word), findsOneWidget);
+      expect(truck, findsNothing);
+      await open(false);
+      expect(find.text(word), findsNothing);
+      expect(truck, findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

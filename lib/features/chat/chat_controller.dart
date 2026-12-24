@@ -122,6 +122,7 @@ class ChatController extends AsyncNotifier<ChatState> {
         work: s.work ?? prev?.work,
         waiting: s.waiting ?? prev?.waiting,
         deliveryFee: s.deliveryFee ?? prev?.deliveryFee,
+        answerMin: s.answerMin ?? prev?.answerMin,
       ),
     );
     // Обновляем локальный профиль в фоне, чтобы имя, contactPhone и адрес сразу попали в другие вкладки.

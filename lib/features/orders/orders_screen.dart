@@ -256,7 +256,7 @@ class OrderRow extends StatelessWidget {
     final footer = o.preview.isNotEmpty || canRepeat;
     const chevron = Icon(LucideIcons.chevronRight, size: 20, color: AppColors.ink3);
     final radius = BorderRadius.circular(22);
-    final subtitle = [dateTime(o.createdAt, lang), o.title].where((s) => s.isNotEmpty).join(' · ');
+    final subtitle = [dateTime(o.createdAt, lang), o.title.isEmpty && o.voice ? context.t('order.voiceList') : o.title].where((s) => s.isNotEmpty).join(' · ');
     return Material(
       color: AppColors.surface,
       shape: RoundedRectangleBorder(

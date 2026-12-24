@@ -185,7 +185,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
   final _inputFocus = FocusNode();
   final _picker = ImagePicker();
   final List<XFile> _photos = [];
-  bool _editingHint = false;
   bool _busy = false;
   bool _repeating = false;
   bool _recording = false;
@@ -239,12 +238,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
       // Лента перевёрнута: низ = 0.
       _scroll.animateTo(0, duration: AppMotion.slow, curve: AppMotion.curve);
     });
-  }
-
-  void _focusForEdit() {
-    setState(() => _editingHint = true);
-    _inputFocus.requestFocus();
-    _scrollToBottom();
   }
 
   bool get _hasDraft => _text.text.trim().isNotEmpty || _photos.isNotEmpty;
@@ -379,7 +372,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
     setState(() {
       _text.clear();
       _photos.clear();
-      _editingHint = false;
       if (orderId != null) _listOrderId = orderId;
     });
     _scrollToBottom();
@@ -472,6 +464,16 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
     if (mounted) setState(() => _repeating = false);
   }
 
+  /// Голосовое может быть вопросом: говорим, что его послушают и когда ответят. Обещанные минуты прошли — не обещаем.
+  String? _voiceNote(ChatMessage m, bool off) {
+    if (!m.attachments.any((a) => a.isAudio)) return null;
+    if (off) return context.t('chat.voiceHandedLater', {'when': chatWhenText(context, widget.state.work!)});
+    final min = widget.state.answerMin ?? 0;
+    final sent = m.createdAt;
+    if (min <= 0 || sent == null || DateTime.now().difference(sent).inMinutes >= min) return null;
+    return context.t('chat.voiceHanded', {'count': min});
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
@@ -552,7 +554,7 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
                           staleSelection: isStaleSelection(messages, idx),
                           isLast: idx == messages.length - 1,
                           cancelled: cancelled.contains(m.meta?.orderId),
-                          note: idx == waitingAt ? handed : null,
+                          note: idx == waitingAt ? (_voiceNote(m, off) ?? handed) : null,
                           // кнопка — под последним сообщением: дальше разговор ушёл, и она бы только мешала
                           cancelOrders: idx == lastMine ? [for (final o in asksCancel) if (!cancelled.contains(o.id)) o] : const [],
                           onCancelOrder: _cancelOrder,
@@ -560,7 +562,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
                           onOpenSelection: (token) => context.push(AppRoutes.selection(token)),
                           onOpenOrder: (id) => context.go(AppRoutes.order(id)),
                           onOpenRequest: (id) => context.push(AppRoutes.request(id)),
-                          onEditSelection: _focusForEdit,
                           onOpenImage: (urls, index) => ImageViewerScreen.open(context, urls, index),
                         ),
                       ),
@@ -574,7 +575,6 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
           controller: _text,
           focusNode: _inputFocus,
           photos: _photos,
-          editingHint: _editingHint,
           busy: _busy,
           repeating: _repeating,
           recording: _recording,
@@ -654,7 +654,6 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.photos,
-    required this.editingHint,
     required this.busy,
     required this.repeating,
     required this.recording,
@@ -680,7 +679,6 @@ class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final List<XFile> photos;
-  final bool editingHint;
   final bool busy;
   final bool repeating;
   final bool recording;
@@ -704,7 +702,7 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hintText = editingHint ? context.t('app.account.chat.editHint') : context.t('chat.listPlaceholder');
+    final hintText = context.t('chat.listPlaceholder');
 
     final content = Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),

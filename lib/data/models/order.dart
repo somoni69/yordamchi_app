@@ -347,6 +347,7 @@ class OrderView {
     this.createdAt,
     this.listText,
     this.listPhotos = const [],
+    this.listVoice = const [],
     this.listComment,
     this.items = const [],
     this.notFound = const [],
@@ -354,6 +355,7 @@ class OrderView {
     this.sections = const [],
     required this.itemsTotal,
     required this.deliveryFee,
+    this.pickup = false,
     this.needsTruck = false,
     this.truckFee,
     required this.total,
@@ -402,6 +404,9 @@ class OrderView {
   final DateTime? createdAt;
   final String? listText;
   final List<String> listPhotos;
+
+  /// Список голосом: записи, которые слушает оператор. У старого API нет.
+  final List<ListVoice> listVoice;
   final String? listComment;
 
   /// FOUND | REVIEW | REMOVED
@@ -415,6 +420,9 @@ class OrderView {
   final List<OrderSection> sections;
   final double itemsTotal;
   final double deliveryFee;
+
+  /// «Самовывоз»: клиент забрал заказ сам, доставки в сумме нет.
+  final bool pickup;
   final bool needsTruck;
   final double? truckFee;
   final double total;
@@ -478,6 +486,7 @@ class OrderView {
     lang: asString(j['lang'], 'ru'),
     createdAt: asDate(j['createdAt']),
     listText: asStringOrNull(j['listText']),
+    listVoice: [for (final v in asList(j['listVoice'], ListVoice.fromJson)) if (v.url.isNotEmpty) v],
     listPhotos: (j['listPhotos'] is List)
         ? (j['listPhotos'] as List).map((e) => e is Map ? asString(e['url']) : asString(e)).where((s) => s.isNotEmpty).toList()
         : const [],
@@ -488,6 +497,7 @@ class OrderView {
     sections: asList(j['sections'], OrderSection.fromJson),
     itemsTotal: asDouble(j['itemsTotal']),
     deliveryFee: asDouble(j['deliveryFee']),
+    pickup: asBool(j['pickup']),
     needsTruck: asBool(j['needsTruck']),
     truckFee: asDoubleOrNull(j['truckFee']),
     total: asDouble(j['total']),
@@ -523,6 +533,16 @@ class OrderView {
 }
 
 /// Строка истории GET /orders.
+/// Голосовая запись списка.
+class ListVoice {
+  const ListVoice({required this.url, this.duration});
+
+  final String url;
+  final int? duration;
+
+  factory ListVoice.fromJson(Json j) => ListVoice(url: asString(j['url']), duration: asDoubleOrNull(j['duration'])?.round());
+}
+
 class OrderListItem {
   const OrderListItem({
     required this.id,
@@ -537,6 +557,7 @@ class OrderListItem {
     required this.canRepeat,
     this.delivery,
     this.extraSent = false,
+    this.voice = false,
   });
 
   final String id;
@@ -554,6 +575,9 @@ class OrderListItem {
   /// Дописали к подтверждённому заказу: ждём ответа клиента на новую сумму.
   final bool extraSent;
 
+  /// Список отправлен голосом.
+  final bool voice;
+
   /// Ход за клиентом: проверить заказ или новую сумму.
   bool get waitsClient => status == OrderStatus.awaitingClient || extraSent;
 
@@ -570,6 +594,7 @@ class OrderListItem {
     canRepeat: asBool(j['canRepeat']),
     delivery: DeliveryPlan.fromJson(j),
     extraSent: j['extra'] == 'sent',
+    voice: asBool(j['voice']),
   );
 }
 

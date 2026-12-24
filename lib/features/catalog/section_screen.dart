@@ -255,7 +255,7 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
                       style: AppText.input,
                       cursorColor: AppColors.lapis,
                       decoration: InputDecoration(
-                        hintText: context.t('section.searchPlaceholder', {'name': s.name}),
+                        hintText: context.t('section.searchPlaceholder'),
                         prefixIcon: const Icon(LucideIcons.search, size: 18, color: AppColors.ink3),
                         suffixIcon: _search.text.isEmpty
                             ? null

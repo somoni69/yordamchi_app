@@ -67,6 +67,20 @@ const Map<String, List<String>> _units = {
 };
 
 /// Подпись единицы: PCS → «шт» / «дона».
+/// «Йогурт, 400 г» — число и единица не разрываются переносом строки.
+String keepUnits(String text) => text.replaceAllMapped(
+  RegExp(r'(\d)\s+(?=(?:г|гр|кг|мл|л|шт|уп|дона)(?![а-яёӣӯҳқғҷ]))', caseSensitive: false),
+  (m) => '${m[1]}\u00A0',
+);
+
+final _sizeAtEnd = RegExp(r'^(.*?[^\s,]),?\s+((?:\d+\s?[×xх*]\s?)?\d+(?:[.,]\d+)?\s?(?:г|гр|кг|мл|л|шт|дона))\.?$', caseSensitive: false);
+
+/// «Краска белая, 10 л» → название и объём отдельно: длинное название в карточке обрезается, а объём виден всегда.
+({String title, String size}) splitSize(String name) {
+  final m = _sizeAtEnd.firstMatch(name.trim());
+  return m == null ? (title: keepUnits(name), size: '') : (title: keepUnits(m[1]!), size: keepUnits(m[2]!));
+}
+
 String unitLabel(String unit, [String lang = 'ru']) {
   final pair = _units[unit];
   if (pair == null) return unit;
