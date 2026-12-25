@@ -1,4 +1,4 @@
-# Yordamchi (Ердамчй.тч) — design tokens for the Flutter customer app
+# Yordamchi (Ёрдамчи.тч) — design tokens for the Flutter customer app
 
 Source: yordamchi monorepo — design-system/MASTER.md, apps/web/src/app/styles/tokens.css, apps/web/src/shared/ui/*.
 Light theme only. Lucide icons. No emoji in UI.
@@ -6,7 +6,7 @@ Light theme only. Lucide icons. No emoji in UI.
 ## Brand
 - Core object: a shopping-list note ("записка"). Home = paper sheet where the customer writes a list or attaches a photo.
 - Lapis = primary, Apricot = accent (promos, badges), Paper = warm page bg (cards white), Atlas = ikat stripe divider (sparingly), note accents in Inter (see Typography).
-- Brand name "Ердамчй.тч", tagline ru "продукты по списку". Language switch shows "RU" / "TJ". Money in somoni, times in Asia/Dushanbe (UTC+5).
+- Brand name "Ёрдамчи.тч", tagline ru "продукты по списку". Language switch shows "RU" / "TJ". Money in somoni, times in Asia/Dushanbe (UTC+5).
 
 ## Colours
 | Token | Hex | Use |
@@ -125,7 +125,7 @@ No purple/emerald gradients, glass, glows; no uppercase overlines everywhere; no
 
 ## Logo
 `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#2B3A8F"/><path d="M19 17h26v30l-4-3-4 3-4-3-4 3-4-3-4 3-2-1.5z" fill="#FBF8F1"/><path d="M24 26h16M24 32h12M24 38h14" stroke="#2B3A8F" stroke-width="2.6" stroke-linecap="round"/><circle cx="46" cy="18" r="6" fill="#F29E38"/></svg>`
-Wordmark "Ердамчй.тч" Inter 17/700 ink. Mark 40px in header.
+Wordmark "Ёрдамчи.тч" Inter 17/700 ink. Mark 40px in header.
 
 ## Project
 - apps/api NestJS 11 + Prisma + Postgres, port 3060, Swagger /api/docs. Prod: https://api-production-8e9ad4cf.up.railway.app (health GET /api/health).

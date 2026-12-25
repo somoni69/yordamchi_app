@@ -138,7 +138,7 @@ Selection endpoints (auth optional; token = order.token):
 - `DELETE /me` → 204 (verified only)
 
 ## 8. Push (FCM)
-notification `{title:"Ердамчй.тч", body}` + data `{orderId, kind: selection|status|autoreply|text, url}`; promo `{kind:"promo", broadcastId, url?}`. Route: orderId non-empty → order/selection screen; else chat.
+notification `{title:"Ёрдамчи.тч", body}` + data `{orderId, kind: selection|status|autoreply|text, url}`; promo `{kind:"promo", broadcastId, url?}`. Route: orderId non-empty → order/selection screen; else chat.
 
 ## 9. Realtime — Socket.IO namespace `/client`
 `io('$HOST/client', transports ['websocket'], auth {token: access})`. Events: `ready`, `auth_error` (refresh + reconnect), `order:changed {id, number, status, courierStage, total}` (refetch), `chat:message` (MessageView). No client→server events.

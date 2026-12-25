@@ -9,7 +9,7 @@ import 'app_button.dart';
 import 'icon3d.dart';
 
 /// Токены плавающей навигации Liquid Glass (Apple VisionOS / iOS 26+),
-/// адаптированные под тёплую «бумажную» палитру Ердамчӣ.тч.
+/// адаптированные под тёплую «бумажную» палитру Ёрдамчи.тч.
 ///
 /// Реализовано на чистом Flutter SDK (`dart:ui`, `flutter/physics.dart`,
 /// `CustomClipper`, `Matrix4`) — без сторонних GLSL-шейдеров и без тяжёлого
@@ -94,7 +94,7 @@ class LiquidGlassNavItem {
 ///   переключением вкладки при отпускании.
 /// - **Fluid Droplet Dynamics**: squash & stretch по скорости и вертикальный выход капли
 ///   (`78 dp` поверх `68 dp`), зеркальный кант, световой блик и мягкая дисперсия краёв.
-/// - **Фирменный стиль Ердамчӣ.тч**: `Icon3D`, подписи Inter, `CountBadge`, `lapis`/`lapisSoft`.
+/// - **Фирменный стиль Ёрдамчи.тч**: `Icon3D`, подписи Inter, `CountBadge`, `lapis`/`lapisSoft`.
 /// - **A11y & 120 FPS**: solid fallback при `highContrast`/`accessibleNavigation`, уважение
 ///   `disableAnimations`, `RepaintBoundary` вокруг статичных слоёв и линзы, без `Opacity`
 ///   saveLayer и без `BackdropFilter`.

@@ -20,7 +20,7 @@ class LogoMark extends StatelessWidget {
   Widget build(BuildContext context) => SvgPicture.string(_logoSvg, width: size, height: size, semanticsLabel: context.t('brand.name'));
 }
 
-/// Словесный знак «Ердамчй.тч» — Geologica 17/700 ink.
+/// Словесный знак «Ёрдамчи.тч» — Geologica 17/700 ink.
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.showTagline = false, this.color = AppColors.ink});
 

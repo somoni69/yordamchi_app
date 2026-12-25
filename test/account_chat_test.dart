@@ -278,7 +278,7 @@ void main() {
     expect(find.text('14:30'), findsOneWidget); // Душанбе UTC+5
     expect(find.text('Мадина'), findsOneWidget);
     expect(find.text('Собираем ваш заказ'), findsOneWidget);
-    expect(find.text('Ердамчй'), findsOneWidget); // подпись бота
+    expect(find.text('Ёрдамчи'), findsOneWidget); // подпись бота
     expect(find.text('Товары готовы — проверьте'), findsOneWidget);
     expect(find.text('3 товара на 45,50 сом.'), findsOneWidget);
     await tester.tap(find.text('Открыть и оформить'));

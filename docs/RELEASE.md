@@ -75,7 +75,7 @@ flutter build appbundle --release --dart-define=APP_VERSION=1.1.0
   - Automatic signing, `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements`
   - `PrivacyInfo.xcprivacy`, `GoogleService-Info.plist` и `InfoPlist.strings` в Copy Bundle Resources
 - `ios/Runner/Info.plist`:
-  - `CFBundleDisplayName = Ердамчй`
+  - `CFBundleDisplayName = Ёрдамчи` (в `tg.lproj` — `Ёрдамчӣ`, в `en.lproj` — `Yordamchi`)
   - `ITSAppUsesNonExemptEncryption = false` (не требуется ручной Export Compliance при загрузке)
   - `CFBundleLocalizations = [ru, tg]`
   - Только портретная ориентация

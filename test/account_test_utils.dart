@@ -55,7 +55,7 @@ final samplePublicSettings = PublicSettings.fromJson({
   'deliveryFee': 10,
   'work': {'isOpen': true},
   'workHours': [for (var d = 0; d < 7; d++) {'day': d, 'enabled': true, 'open': '08:00', 'close': '22:00'}],
-  'store': {'name': 'Ердамчй', 'phone': '+992 90 000 00 00', 'telegram': '@yordamchi', 'whatsapp': '992900000000'},
+  'store': {'name': 'Ёрдамчи', 'phone': '+992 90 000 00 00', 'telegram': '@yordamchi', 'whatsapp': '992900000000'},
 });
 
 class TestEnv {
