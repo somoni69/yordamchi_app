@@ -196,6 +196,8 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
   @override
   void initState() {
     super.initState();
+    // Держим сервис записи, пока открыт экран: без слушателя он удалился бы, пока ждём разрешение на микрофон.
+    ref.listenManual(voiceRecorderProvider, (_, _) {});
     // Подсказка — один раз: показали и сразу запомнили, при следующем открытии чата её нет.
     final prefs = ref.read(sharedPreferencesProvider);
     _voiceHint = prefs.getBool(_kVoiceHintSeenKey) != true;

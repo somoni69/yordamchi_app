@@ -272,7 +272,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final edit = find.text('Изменить').first;
+      final edit = find.byKey(const ValueKey('list-note-delivery'));
       await tester.tap(edit);
       await tester.pumpAndSettle();
       await tester.enterText(text, 'Айни 14');

@@ -18,6 +18,7 @@ import '../../data/repositories/settings_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import '../cart/cart_controller.dart';
+import '../catalog/section_tiles.dart';
 import '../orders/delivery_time.dart';
 import '../orders/orders_providers.dart';
 import '../orders/repeat_order.dart';
@@ -619,87 +620,17 @@ class _BannerCard extends StatelessWidget {
   }
 }
 
-/// Плитки разделов на главной (2 колонки, без горизонтального скролла):
-/// иконка, название, подпись. Порядок и видимость приходят из админки (`GET /catalog/sections`).
+/// Разделы на главной: те же плитки, что и в «Каталоге», с подписью.
 class _SectionsSection extends ConsumerWidget {
   const _SectionsSection();
-
-  static const _tones = [
-    (AppColors.lapisSoft, AppColors.lapis),
-    (AppColors.apricotSoft, AppColors.handnote),
-    (AppColors.leafSoft, AppColors.leaf),
-    (AppColors.amberSoft, AppColors.amber),
-  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sections = ref.watch(sectionsProvider).value ?? const <AppSection>[];
     if (sections.isEmpty) return const SizedBox.shrink();
-    final rows = <Widget>[];
-    for (var i = 0; i < sections.length; i += 2) {
-      if (i > 0) rows.add(const SizedBox(height: 10));
-      final a = sections[i];
-      final b = i + 1 < sections.length ? sections[i + 1] : null;
-      final toneA = _tones[i % _tones.length];
-      final toneB = _tones[(i + 1) % _tones.length];
-      rows.add(
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _SectionTile(section: a, bg: toneA.$1, fg: toneA.$2),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: b == null ? const SizedBox.shrink() : _SectionTile(section: b, bg: toneB.$1, fg: toneB.$2),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: rows,
-      ),
-    );
-  }
-}
-
-class _SectionTile extends StatelessWidget {
-  const _SectionTile({required this.section, required this.bg, required this.fg});
-
-  final AppSection section;
-  final Color bg;
-  final Color fg;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = section;
-    final sub = (s.subtitle ?? '').trim();
-    return AppCard(
-      padding: const EdgeInsets.all(14),
-      onTap: () => context.push(AppRoutes.section(s.slug)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionIconBadge(iconKey: s.icon, size: 44, bg: bg, fg: fg),
-          const SizedBox(height: 10),
-          Text(
-            s.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.cardTitle.copyWith(fontSize: 15.5, height: 1.2),
-          ),
-          if (sub.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(sub, maxLines: 3, overflow: TextOverflow.ellipsis, style: AppText.hint),
-          ],
-        ],
-      ),
+      child: SectionTiles(sections: sections),
     );
   }
 }

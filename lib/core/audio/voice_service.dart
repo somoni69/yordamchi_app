@@ -39,7 +39,8 @@ class VoiceRecorderService {
         path: path,
       );
       return VoiceStartStatus.started;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('VoiceRecorder start: $e');
       _currentPath = null;
       return VoiceStartStatus.failed;
     }
@@ -69,12 +70,16 @@ class VoiceRecorderService {
     }
   }
 
+  /// Экран закрыт: незаконченная запись отменяется вместе с файлом, микрофон освобождается.
   void dispose() {
-    unawaited(_recorder?.dispose().then((_) {}, onError: (_) {}));
+    final recorder = _recorder;
+    if (recorder == null) return;
+    unawaited(cancel().whenComplete(recorder.dispose).then((_) {}, onError: (_) {}));
     _recorder = null;
   }
 }
 
+/// Живёт, пока его слушает экран (`ref.listenManual` в `initState`); одного `ref.read` мало — сервис сразу удалится.
 final voiceRecorderProvider = Provider.autoDispose<VoiceRecorderService>((ref) {
   final svc = VoiceRecorderService();
   ref.onDispose(svc.dispose);

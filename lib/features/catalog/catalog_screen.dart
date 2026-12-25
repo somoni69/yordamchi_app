@@ -15,6 +15,7 @@ import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
 import 'catalog_widgets.dart';
 import 'product_pager.dart';
+import 'section_tiles.dart';
 
 /// Клиент ушёл с вкладки «Каталог» (сигнал из `AppShell`): набранный поиск сбрасывается.
 class CatalogLeftNotifier extends Notifier<int> {
@@ -120,6 +121,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   ProductQuery get _query => _filters.toQuery(q: _q.isEmpty ? null : _q);
 
   Future<void> _refresh() async {
+    ref.invalidate(sectionsProvider);
     ref.invalidate(categoriesProvider);
     await ref.read(productPagerProvider(_query).notifier).refresh();
   }
@@ -164,7 +166,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                       else
                         const SliverToBoxAdapter(child: SizedBox(height: 12)),
                       if (_q.isEmpty && !_filters.promo) ...[
-                        const SliverToBoxAdapter(child: RootCategories()),
+                        const SliverToBoxAdapter(child: CatalogSections()),
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(AppSpacing.page, 0, AppSpacing.page, 12),
@@ -438,7 +440,49 @@ class _SuggestRow extends StatelessWidget {
   }
 }
 
-/// Корневые разделы одной строкой: товары видны без прокрутки. Кнопка рядом с заголовком раскрывает все разделы сеткой
+/// Основные разделы «Каталога» (Продукты, Стройматериалы, Услуги, Помощь с адресом) — из админки, как в меню сайта.
+/// Категории товаров лежат внутри разделов. Разделов нет или они не загрузились — показываем категории ([RootCategories]).
+class CatalogSections extends ConsumerWidget {
+  const CatalogSections({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(sectionsProvider);
+    final sections = value.value;
+    if (sections == null && !value.hasError) return const _TilesSkeleton(count: 4, height: 92);
+    if (sections == null || sections.isEmpty) return const RootCategories();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.page, 0, AppSpacing.page, 12),
+      child: SectionTiles(sections: sections, compact: true),
+    );
+  }
+}
+
+/// Заглушка плиток на время загрузки.
+class _TilesSkeleton extends StatelessWidget {
+  const _TilesSkeleton({required this.count, required this.height});
+
+  final int count;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: _TwoColumns(
+        children: List.generate(
+          count,
+          (_) => Container(
+            height: height,
+            decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(AppRadii.card)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Категории одной строкой (запасной вид, когда разделов нет): товары видны без прокрутки. Кнопка рядом с заголовком раскрывает все разделы сеткой
 /// в 2 колонки, поэтому листать вбок «на догадку» не нужно.
 class RootCategories extends ConsumerStatefulWidget {
   const RootCategories({super.key});
@@ -479,18 +523,7 @@ class _RootCategoriesState extends ConsumerState<RootCategories> {
           ),
         );
       }
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: _TwoColumns(
-          children: List.generate(
-            2,
-            (_) => Container(
-              height: 56,
-              decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(AppRadii.card)),
-            ),
-          ),
-        ),
-      );
+      return const _TilesSkeleton(count: 2, height: 56);
     }
     if (cats.isEmpty) return const SizedBox.shrink();
 

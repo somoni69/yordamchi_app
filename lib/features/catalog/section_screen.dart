@@ -16,7 +16,7 @@ import '../requests/request_form.dart';
 import 'catalog_widgets.dart';
 import 'product_pager.dart';
 
-/// Страница раздела `/section/:slug`:
+/// Страница раздела `/section/:slug` (название только в шапке, в самой странице не повторяется):
 /// - `GOODS` — категории-фильтр, поиск внутри раздела, сортировка, сетка товаров;
 /// - `REQUEST` (`SERVICE` — форма услуг, `ADDRESS` — помощь с адресом и справочник мест).
 class SectionScreen extends ConsumerStatefulWidget {
@@ -150,8 +150,6 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SectionHeader(section: s),
-            const SizedBox(height: 16),
             RequestForm(section: s),
           ],
         ),
@@ -170,8 +168,6 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SectionHeader(section: s),
-            const SizedBox(height: 16),
             AddressHelpView(sectionSlug: s.slug, initialKind: AddressKind.fromQuery(widget.initialKind)),
           ],
         ),
@@ -192,8 +188,6 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _SectionHeader(section: s),
-                const SizedBox(height: 24),
                 EmptyState(
                   icon: LucideIcons.clock,
                   title: context.t('section.soonTitle'),
@@ -238,12 +232,10 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _SectionHeader(section: s),
                   if (s.truckDelivery) ...[
-                    const SizedBox(height: 14),
                     InfoBox.amber(icon: LucideIcons.truck, text: context.t('section.truckNote')),
+                    const SizedBox(height: 14),
                   ],
-                  const SizedBox(height: 14),
                   Semantics(
                     textField: true,
                     label: context.t('section.search'),
@@ -321,35 +313,6 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
           ...pagedProductSlivers(context, ref, query),
         ],
       ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.section});
-
-  final SectionDetail section;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionIconBadge(iconKey: section.icon, size: 48),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(section.name, style: AppText.pageTitle),
-              if ((section.subtitle ?? '').trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(section.subtitle!.trim(), style: AppText.bodySm),
-              ],
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

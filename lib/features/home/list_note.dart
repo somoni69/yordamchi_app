@@ -133,6 +133,8 @@ class _ListNoteState extends ConsumerState<ListNote> {
   @override
   void initState() {
     super.initState();
+    // Держим сервис записи, пока открыт экран: без слушателя он удалился бы, пока ждём разрешение на микрофон.
+    ref.listenManual(voiceRecorderProvider, (_, _) {});
     final savedDraft = ref.read(listDraftProvider).text;
     var initial = savedDraft;
     final add = widget.initialAdd?.trim() ?? '';
@@ -1034,6 +1036,7 @@ class _BlankDeliverySheetState extends State<_BlankDeliverySheet> {
   }
 }
 
+/// Куда и кому привезти: две короткие строки (адрес; имя и телефон). Нажатие на блок — изменить.
 class _SavedDeliveryBanner extends ConsumerWidget {
   const _SavedDeliveryBanner({this.deliveryOverride, this.onEdit});
 
@@ -1067,53 +1070,62 @@ class _SavedDeliveryBanner extends ConsumerWidget {
                     : (prefs.phone != null && prefs.phone!.isNotEmpty ? phoneMask(prefs.phone!) : '')));
     final name = (deliveryOverride?.name ?? profile?.name ?? prefs.name ?? '').trim();
     if (address.isEmpty && rawPhone.isEmpty) return const SizedBox.shrink();
-    final parts = [if (name.isNotEmpty) name, if (address.isNotEmpty) address, if (rawPhone.isNotEmpty) rawPhone];
+    final who = [if (name.isNotEmpty) name, if (rawPhone.isNotEmpty) rawPhone].join(' · ');
+    final onTap = onEdit ?? (profile != null ? () => context.push(AppRoutes.addresses) : null);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Semantics(
+        button: onTap != null,
+        hint: onTap != null ? context.t('app.account.chat.blankChange') : null,
+        child: Material(
+          key: const ValueKey('list-note-delivery'),
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppRadii.button),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: BrandIcon(LucideIcons.mapPin, size: 16, color: AppColors.lapis),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    context.t('app.account.chat.blankPrefilled'),
-                    style: AppText.text(size: 12.5, weight: FontWeight.w600, color: AppColors.ink2),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    parts.join(' · '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: tabular(AppText.text(size: 13.5, color: AppColors.ink, height: 1.35)),
-                  ),
-                ],
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.button),
+            side: const BorderSide(color: AppColors.line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  children: [
+                    const BrandIcon(LucideIcons.mapPin, size: 18, color: AppColors.lapis),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (address.isNotEmpty)
+                            Text(
+                              address,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tabular(AppText.text(size: 14, weight: FontWeight.w600, height: 1.3)),
+                            ),
+                          if (who.isNotEmpty)
+                            Text(
+                              who,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tabular(AppText.text(size: 13, color: AppColors.ink2, height: 1.3)),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (onTap != null) ...[
+                      const SizedBox(width: 8),
+                      const Icon(LucideIcons.pencil, size: 16, color: AppColors.ink3),
+                    ],
+                  ],
+                ),
               ),
             ),
-            if (onEdit != null || profile != null) ...[
-              const SizedBox(width: 6),
-              AppButton(
-                label: context.t('app.account.chat.blankChange'),
-                variant: AppButtonVariant.ghost,
-                size: AppButtonSize.sm,
-                onPressed: onEdit ?? () => context.push(AppRoutes.addresses),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
