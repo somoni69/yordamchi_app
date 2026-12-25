@@ -1,7 +1,7 @@
 # Подготовка к публикации: Google Play и App Store
 
 Идентификатор приложения (Android `applicationId` и iOS `PRODUCT_BUNDLE_IDENTIFIER`): **`tj.yordamchi.yordamchi`**  
-Текущая версия: **`1.1.0+8`** (`pubspec.yaml`).  
+Текущая версия: **`1.1.0+9`** (`pubspec.yaml`).  
 Боевой API по умолчанию: `https://api-production-8e9ad4cf.up.railway.app` (можно переопределить через `--dart-define=API_URL=...`).
 
 ---
