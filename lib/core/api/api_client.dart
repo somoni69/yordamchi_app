@@ -95,8 +95,8 @@ class ApiClient {
   Future<dynamic> put(String path, {Object? body, bool requireSession = false}) =>
       request('PUT', path, body: body, requireSession: requireSession);
 
-  Future<dynamic> patch(String path, {Object? body, bool requireSession = false}) =>
-      request('PATCH', path, body: body, requireSession: requireSession);
+  Future<dynamic> patch(String path, {Object? body, Map<String, dynamic>? query, bool requireSession = false}) =>
+      request('PATCH', path, body: body, query: query, requireSession: requireSession);
 
   Future<dynamic> delete(String path, {Object? body, bool requireSession = false}) =>
       request('DELETE', path, body: body, requireSession: requireSession);

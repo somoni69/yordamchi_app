@@ -178,3 +178,13 @@ No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not lo
 - `POST /lists` also takes `voice` (one file, up to 5 MB) and `voiceDuration` (seconds), alone or with `text` and `photos`: an order at once. An API without it rejects the file with 400.
 - `POST /chat/messages` with `voice` stays a message; the operator makes it a list.
 - OrderView `listVoice [{url, duration}]`; order list rows `voice`; chat state `answerMin`.
+
+## Additions 24.12.2026 (review 9)
+
+- `PATCH /selections/{token}/items/{id}`, `POST .../items`, `.../confirm`, `.../cancel` take `?lang=`: without it the answer comes in the language of the order.
+- Chat meta `kind: cart`: `texts {ru, tg}` — the client's cart message in both languages; `text` stays Russian for the operator.
+
+## Additions 25.12.2026 (review 10)
+
+- Chat meta `kind: status`: `event: edited` (one message about all changes in a confirmed order, up to a dozen lines) and `event: delayed` (back from the courier, `deliverAt` is null until a new time).
+- `staff.name` for the client is never «Администратор»; ready-made `cancelReason` comes in the language of the request.

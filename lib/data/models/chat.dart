@@ -56,6 +56,7 @@ class ChatMeta {
     this.orderCancelled,
     this.orders = const [],
     this.sentAt,
+    this.texts = const {},
   });
 
   /// selection | address | status | autoreply | addition | ...
@@ -105,6 +106,9 @@ class ChatMeta {
   /// Новая сумма после дописанных товаров (`kind == 'extra'`): когда её прислали.
   final DateTime? sentAt;
 
+  /// Клиент оформил корзину (`kind == 'cart'`): его сообщение по-русски и по-таджикски. У старых заказов нет.
+  final Map<String, String> texts;
+
   bool get isCancelledByClient => byClient && status == 'CANCELLED' && (orderId ?? '').isNotEmpty;
   bool get isExtra => kind == 'extra' && (token ?? '').isNotEmpty;
 
@@ -141,6 +145,7 @@ class ChatMeta {
     orderCancelled: j['orderCancelled'] == null ? null : asBool(j['orderCancelled']),
     orders: asList(j['orders'], (o) => (id: asString(o['id']), number: asInt(o['number']))),
     sentAt: asDate(j['sentAt']),
+    texts: {for (final e in asMap(j['texts']).entries) if (e.value is String) e.key: e.value as String},
   );
 }
 

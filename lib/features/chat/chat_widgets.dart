@@ -90,7 +90,8 @@ class ChatBubble extends StatelessWidget {
     final audios = m.attachments.where((a) => a.isAudio && a.url.isNotEmpty).toList();
     final images = m.attachments.where((a) => a.isImage && a.url.isNotEmpty).map((a) => a.url).toList();
     final fg = mine ? Colors.white : AppColors.ink;
-    final rawText = m.text?.trim();
+    // свой заказ из корзины — названия товаров на языке приложения
+    final rawText = (m.meta?.texts[context.lang.code] ?? m.text)?.trim();
     // Для уведомлений по заявке убираем хвост «Подробнее: https://…» — вместо него нативная кнопка.
     var text = requestId != null && rawText != null ? rawText.replaceFirst(RegExp(r'\s*\S+:\s*https?://\S+\s*$'), '').trim() : rawText;
     if (faded) {

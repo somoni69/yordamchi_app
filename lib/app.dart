@@ -86,7 +86,7 @@ class _YordamchiAppState extends ConsumerState<YordamchiApp> {
         showGlobalToast(ref.read(translatorProvider).t('order.confirmedLine', {'n': meta?.number ?? ''}), oneLine: true);
         return;
       }
-      showGlobalToast(chatToastText(m, ref.read(translatorProvider)));
+      showChatToast(chatToastText(m, ref.read(translatorProvider)));
     });
   }
 

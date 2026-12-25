@@ -81,8 +81,9 @@ class ListsRepo {
   /// GET /selections/{token} — OrderView + isOwner, knownPhone, savedAddresses.
   Future<OrderView> selection(String token) async => _order(await _api.get('/selections/${Uri.encodeComponent(token)}', query: _lang));
 
+  /// Ответ — на языке приложения: без `lang` названия после правки стали бы на языке заказа.
   Future<OrderView> _patchItem(String token, String itemId, Map<String, dynamic> body) async =>
-      _order(await _api.patch('/selections/${Uri.encodeComponent(token)}/items/${Uri.encodeComponent(itemId)}', body: body));
+      _order(await _api.patch('/selections/${Uri.encodeComponent(token)}/items/${Uri.encodeComponent(itemId)}', body: body, query: _lang));
 
   Future<OrderView> setItemQty(String token, String itemId, double quantity) =>
       _patchItem(token, itemId, {'type': 'qty', 'quantity': quantity});
@@ -96,7 +97,7 @@ class ListsRepo {
 
   /// POST /selections/{token}/items — добавить товар из каталога.
   Future<OrderView> addItem(String token, String productId, {double? quantity}) async =>
-      _order(await _api.post('/selections/${Uri.encodeComponent(token)}/items', body: {'productId': productId, 'quantity': ?quantity}));
+      _order(await _api.post('/selections/${Uri.encodeComponent(token)}/items', body: {'productId': productId, 'quantity': ?quantity}, query: _lang));
 
   /// POST /selections/{token}/confirm (ТЗ v2, часть 2: без SMS-кода; все поля необязательны).
   /// `addressId` — сохранённый адрес клиента (текст, ориентир, точка); иначе `address` + `landmark?`.
@@ -117,6 +118,7 @@ class ListsRepo {
       return _order(
         await _api.post(
           '/selections/${Uri.encodeComponent(token)}/confirm',
+          query: _lang,
           body: {
             if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
             if (addressId != null && addressId.trim().isNotEmpty)

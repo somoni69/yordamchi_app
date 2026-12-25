@@ -535,45 +535,43 @@ class _AddBarState extends ConsumerState<_AddBar> {
         onPressed: () => context.go(AppRoutes.home),
       );
     } else if (inCart > 0) {
-      content = Row(
-        children: [
-          QuantityStepper(
-            value: inCart,
-            step: p.step,
-            min: p.minQty,
-            suffix: unit,
-            onChanged: (v) => cart.setQty(p.id, v),
-            onRemove: () => cart.remove(p.id),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: AppButton(
-              label: context.t('product.inCart'),
-              icon: LucideIcons.check,
-              variant: AppButtonVariant.soft,
-              expand: true,
-              onPressed: () => context.go(AppRoutes.cart),
-            ),
-          ),
-        ],
+      content = _BarRow(
+        stepper: (expand) => QuantityStepper(
+          value: inCart,
+          step: p.step,
+          min: p.minQty,
+          suffix: unit,
+          expand: expand,
+          onChanged: (v) => cart.setQty(p.id, v),
+          onRemove: () => cart.remove(p.id),
+        ),
+        button: (icon) => AppButton(
+          label: context.t('product.inCart'),
+          icon: icon ? LucideIcons.check : null,
+          variant: AppButtonVariant.soft,
+          expand: true,
+          onPressed: () => context.go(AppRoutes.cart),
+        ),
       );
     } else {
-      content = Row(
-        children: [
-          QuantityStepper(value: _qty, step: p.step, min: p.minQty, suffix: unit, onChanged: (v) => setState(() => _qty = v)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: AppButton(
-              label: context.t('product.toCart'),
-              icon: LucideIcons.shoppingBasket,
-              expand: true,
-              onPressed: () {
-                cart.add(p, _qty);
-                showToast(context, context.t('app.shop.added'), tone: ToastTone.success);
-              },
-            ),
-          ),
-        ],
+      content = _BarRow(
+        stepper: (expand) => QuantityStepper(
+          value: _qty,
+          step: p.step,
+          min: p.minQty,
+          suffix: unit,
+          expand: expand,
+          onChanged: (v) => setState(() => _qty = v),
+        ),
+        button: (icon) => AppButton(
+          label: context.t('product.toCart'),
+          icon: icon ? LucideIcons.shoppingBasket : null,
+          expand: true,
+          onPressed: () {
+            cart.add(p, _qty);
+            showToast(context, context.t('app.shop.added'), tone: ToastTone.success);
+          },
+        ),
       );
     }
 
@@ -586,6 +584,32 @@ class _AddBarState extends ConsumerState<_AddBar> {
         top: false,
         child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), child: content),
       ),
+    );
+  }
+}
+
+/// Счётчик и кнопка рядом. На узком экране (320) кнопка без значка — надпись видна целиком;
+/// совсем узко (280) или крупный шрифт — друг под другом.
+class _BarRow extends StatelessWidget {
+  const _BarRow({required this.stepper, required this.button});
+
+  final Widget Function(bool expand) stepper;
+  final Widget Function(bool icon) button;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 270 * scale) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [stepper(true), const SizedBox(height: 8), button(true)],
+          );
+        }
+        return Row(children: [stepper(false), const SizedBox(width: 10), Expanded(child: button(box.maxWidth >= 320 * scale))]);
+      },
     );
   }
 }

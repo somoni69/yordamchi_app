@@ -201,6 +201,16 @@ class VoicePlayerController extends Notifier<VoicePlaybackState> {
     }
   }
 
+  /// Перемотать запись, которая играет или стоит на паузе: [part] — доля от 0 до 1.
+  Future<void> seek(double part) async {
+    if (state.url == null || state.duration <= Duration.zero) return;
+    final to = state.duration * part.clamp(0.0, 1.0);
+    state = state.copyWith(position: to);
+    try {
+      await _player?.seek(to);
+    } catch (_) {}
+  }
+
   Future<void> stop() async {
     try {
       await _player?.stop();

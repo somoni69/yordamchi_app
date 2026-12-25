@@ -9,7 +9,7 @@ enum ToastTone { neutral, success, error }
 /// Глобальный ScaffoldMessenger (подключён в MaterialApp.router) — для тостов вне контекста.
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
-SnackBar _snack(String message, ToastTone tone, {String? actionLabel, VoidCallback? onAction, Duration? duration, bool oneLine = false}) {
+SnackBar _snack(String message, ToastTone tone, {String? actionLabel, VoidCallback? onAction, Duration? duration, bool oneLine = false, int? maxLines}) {
   final (icon, color) = switch (tone) {
     ToastTone.success => (LucideIcons.circleCheck, const Color(0xFF8FD6A9)),
     ToastTone.error => (LucideIcons.circleAlert, const Color(0xFFFFA59C)),
@@ -20,7 +20,12 @@ SnackBar _snack(String message, ToastTone tone, {String? actionLabel, VoidCallba
       children: [
         if (icon != null) ...[BrandIcon(icon, size: 18, color: color), const SizedBox(width: 10)],
         Expanded(
-          child: Text(message, style: oneLine ? const TextStyle(height: 1.3) : null),
+          child: Text(
+            message,
+            maxLines: maxLines,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
+            style: oneLine ? const TextStyle(height: 1.3) : null,
+          ),
         ),
       ],
     ),
@@ -55,6 +60,14 @@ void showToast(
 
 /// Убрать показанный тост (например «Вернуть», когда возвращать уже некуда).
 void hideToast(BuildContext context) => (ScaffoldMessenger.maybeOf(context) ?? rootScaffoldMessengerKey.currentState)?.hideCurrentSnackBar();
+
+/// Сообщение из чата, пока клиент на другой вкладке: до четырёх строк, длинное висит дольше. Целиком — в чате.
+void showChatToast(String message) {
+  final long = message.length > 80 || message.contains('\n');
+  rootScaffoldMessengerKey.currentState
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(_snack(message, ToastTone.neutral, maxLines: 4, duration: long ? const Duration(seconds: 6) : null));
+}
 
 /// Тост без BuildContext. [oneLine] — коротко, с крестиком, без обрезки («Список №… принят»).
 void showGlobalToast(String message, {ToastTone tone = ToastTone.neutral, bool oneLine = false}) {

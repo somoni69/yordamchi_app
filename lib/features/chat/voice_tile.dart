@@ -7,7 +7,7 @@ import '../../core/i18n/i18n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/widgets.dart';
 
-/// Голосовое: «играть / пауза», длительность и полоса. Играет только одно на всё приложение.
+/// Голосовое: «играть / пауза», длительность и полоса с перемоткой. Играет только одно на всё приложение.
 class VoiceTile extends ConsumerWidget {
   const VoiceTile({super.key, required this.url, this.duration, this.onDark = false, this.maxWidth = 260});
 
@@ -98,10 +98,30 @@ class VoiceTile extends ConsumerWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(value: loading ? null : progress, minHeight: 4, backgroundColor: trackBg, color: trackFg),
+                // Полоса тонкая, а нажимается с запасом: касание или ведение пальцем — перемотка.
+                LayoutBuilder(
+                  builder: (context, box) {
+                    void seek(double x) => ref.read(voicePlayerProvider.notifier).seek(x / box.maxWidth);
+                    final canSeek = active && playback.duration > Duration.zero;
+                    return GestureDetector(
+                      key: const ValueKey('voice-bar'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: canSeek ? (d) => seek(d.localPosition.dx) : null,
+                      onHorizontalDragUpdate: canSeek ? (d) => seek(d.localPosition.dx) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 8),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: loading ? null : progress,
+                            minHeight: 4,
+                            backgroundColor: trackBg,
+                            color: trackFg,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

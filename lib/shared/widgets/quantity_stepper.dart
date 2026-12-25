@@ -246,7 +246,8 @@ class _QuantityStepperState extends State<QuantityStepper> {
                     bg: AppColors.surface2,
                   ),
                 if (widget.expand)
-                  Expanded(child: Center(child: value))
+                  // узкая карточка: «13,5 кг» ужимается, а «+» остаётся внутри
+                  Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: value)))
                 else
                   ConstrainedBox(
                     constraints: BoxConstraints(minWidth: sm ? 40 : 48),
