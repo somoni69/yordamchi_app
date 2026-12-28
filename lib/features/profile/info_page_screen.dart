@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,6 +12,7 @@ import '../../router.dart';
 import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/async_value_view.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../home/home_screen.dart' show openBannerLink;
 import 'profile_screen.dart' show infoPages;
 import '../../shared/widgets/icon3d.dart';
 
@@ -161,6 +163,59 @@ List<InfoBlock> _bodyBlocks(List<String> lines) {
   return [InfoBlock(InfoBlockKind.paragraph, lines.map((l) => l.trim()).toList())];
 }
 
+final _link = RegExp(r'\[([^\]\n]+)\]\((/[^\s)]*)\)');
+
+/// Текст, в котором «[слова](/адрес)» — ссылка на страницу приложения.
+class _LinkedText extends StatefulWidget {
+  const _LinkedText(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_LinkedText> createState() => _LinkedTextState();
+}
+
+class _LinkedTextState extends State<_LinkedText> {
+  final List<TapGestureRecognizer> _taps = [];
+
+  void _clear() {
+    for (final t in _taps) {
+      t.dispose();
+    }
+    _taps.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clear();
+    final spans = <TextSpan>[];
+    var from = 0;
+    for (final m in _link.allMatches(widget.text)) {
+      final tap = TapGestureRecognizer()..onTap = () => openBannerLink(context, m[2]);
+      _taps.add(tap);
+      spans
+        ..add(TextSpan(text: widget.text.substring(from, m.start)))
+        ..add(
+          TextSpan(
+            text: m[1],
+            recognizer: tap,
+            style: const TextStyle(color: AppColors.lapis, fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
+          ),
+        );
+      from = m.end;
+    }
+    spans.add(TextSpan(text: widget.text.substring(from)));
+    return SelectableText.rich(TextSpan(children: spans), style: widget.style);
+  }
+}
+
 class _BlockView extends StatelessWidget {
   const _BlockView({required this.block});
 
@@ -178,7 +233,7 @@ class _BlockView extends StatelessWidget {
       case InfoBlockKind.paragraph:
         return Padding(
           padding: const EdgeInsets.only(bottom: 14),
-          child: SelectableText(block.lines.join('\n'), style: body),
+          child: _LinkedText(block.lines.join('\n'), style: body),
         );
       case InfoBlockKind.bullets:
         return Padding(
@@ -198,7 +253,7 @@ class _BlockView extends StatelessWidget {
                         height: 6,
                         decoration: const BoxDecoration(color: AppColors.apricot, shape: BoxShape.circle),
                       ),
-                      Expanded(child: SelectableText(l, style: body)),
+                      Expanded(child: _LinkedText(l, style: body)),
                     ],
                   ),
                 ),

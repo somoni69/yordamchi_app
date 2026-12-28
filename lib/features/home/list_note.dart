@@ -624,7 +624,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
                           contentPadding: EdgeInsets.zero,
                           hintText: context.t('note.placeholder'),
                           hintMaxLines: 5,
-                          hintStyle: noteStyle.copyWith(color: AppColors.ink3.withValues(alpha: 0.6)),
+                          hintStyle: noteStyle.copyWith(color: AppColors.ink3),
                         ),
                       ),
                     ),

@@ -456,6 +456,12 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
                       variant: AppButtonVariant.soft,
                       onPressed: () => context.push(AppRoutes.chat()),
                     ),
+                    AppButton(
+                      label: context.t('cart.toCatalog'),
+                      icon: LucideIcons.layoutGrid,
+                      variant: AppButtonVariant.outline,
+                      onPressed: () => context.go(AppRoutes.catalog),
+                    ),
                   ],
                 ),
         ),

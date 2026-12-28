@@ -17,12 +17,15 @@ const _timelineGroups = [
 
 /// Шкала этапов заказа (5 шагов из `OrderView.timeline`), время — HH:mm Душанбе.
 class OrderTimeline extends StatelessWidget {
-  const OrderTimeline({super.key, required this.steps, this.finished = false});
+  const OrderTimeline({super.key, required this.steps, this.finished = false, this.pickup = false});
 
   final List<TimelineStep> steps;
 
   /// Доставленный или закрытый заказ: последний этап отмечается галочкой, а не номером.
   final bool finished;
+
+  /// Самовывоз: курьер не ехал, этап называется честно.
+  final bool pickup;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +35,7 @@ class OrderTimeline extends StatelessWidget {
       if (parts.isEmpty) continue;
       grouped.add(
         StepItem(
-          label: context.t('order.steps.$key'),
+          label: context.t(pickup && key == 'courier' ? 'order.pickup' : 'order.steps.$key'),
           done: parts.any((s) => s.done),
           current: parts.any((s) => s.current),
           at: timeOnly(parts.map((s) => s.at).whereType<DateTime>().firstOrNull),

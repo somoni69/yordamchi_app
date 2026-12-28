@@ -24,7 +24,7 @@ class AuthRepo {
     final trimmed = name?.trim();
     final data = await _api.post(
       '/auth/otp/verify',
-      body: {'phone': phone, 'code': code, if (trimmed != null && trimmed.isNotEmpty) 'name': trimmed},
+      body: {'phone': phone, 'code': code, 'lang': _api.lang, if (trimmed != null && trimmed.isNotEmpty) 'name': trimmed},
     );
     final pair = TokenPair.fromJson(data as Map<String, dynamic>);
     await _api.saveTokens(pair);

@@ -390,7 +390,7 @@ Color _parseBannerBg(String raw) {
   return AppColors.surface2;
 }
 
-/// Переход по ссылке баннера: внутренний путь приложения или внешний https.
+/// Переход по ссылке баннера или инфо-страницы: внутренний путь приложения или внешний https.
 void openBannerLink(BuildContext context, String? rawLink) {
   final link = (rawLink ?? '').trim();
   if (link.isEmpty) return;
@@ -406,6 +406,12 @@ void openBannerLink(BuildContext context, String? rawLink) {
     context.push(AppRoutes.promo);
   } else if (path.startsWith('/section/') || path.startsWith('/info/') || path.startsWith('/product/') || path.startsWith('/s/') || path.startsWith('/requests/')) {
     context.push(normalized);
+  } else if (path == '/chat') {
+    context.push(AppRoutes.chat());
+  } else if (path == '/account') {
+    context.go(AppRoutes.profile);
+  } else if (path == '/list') {
+    context.go(AppRoutes.home);
   } else if (path == AppRoutes.catalog || path.startsWith('/catalog/')) {
     context.go(normalized);
   } else if (path == AppRoutes.home || path == AppRoutes.blank || path == AppRoutes.cart || path == AppRoutes.orders || path == AppRoutes.requests || path == AppRoutes.profile) {

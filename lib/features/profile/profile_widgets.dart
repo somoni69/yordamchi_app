@@ -131,34 +131,52 @@ class LanguageSegments extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(AppRadii.pill)),
-      child: Row(
+      child: Stack(
         children: [
-          for (final l in AppLang.values)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: l == value,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onChanged(l),
-                  child: AnimatedContainer(
-                    duration: AppMotion.fast,
-                    curve: AppMotion.curve,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: l == value ? AppColors.surface : Colors.transparent,
-                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                      boxShadow: l == value ? const [BoxShadow(color: Color(0x1417203A), blurRadius: 4, offset: Offset(0, 1))] : null,
-                    ),
-                    child: Text(
-                      l.nativeName,
-                      style: AppText.text(size: 14, weight: FontWeight.w700, color: l == value ? AppColors.ink : AppColors.ink3),
-                    ),
+          // Плашка едет под выбранный язык сразу по нажатию.
+          Positioned.fill(
+            child: AnimatedAlign(
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : AppMotion.normal,
+              curve: AppMotion.curve,
+              alignment: value == AppLang.values.first ? Alignment.centerLeft : Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: 1 / AppLang.values.length,
+                heightFactor: 1,
+                child: DecoratedBox(
+                  key: const ValueKey('lang-pill'),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    boxShadow: const [BoxShadow(color: Color(0x1417203A), blurRadius: 4, offset: Offset(0, 1))],
                   ),
                 ),
               ),
             ),
+          ),
+          Row(
+            children: [
+              for (final l in AppLang.values)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: l == value,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChanged(l),
+                      child: SizedBox(
+                        height: 40,
+                        child: Center(
+                          child: Text(
+                            l.nativeName,
+                            style: AppText.text(size: 14, weight: FontWeight.w700, color: l == value ? AppColors.ink : AppColors.ink3),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );

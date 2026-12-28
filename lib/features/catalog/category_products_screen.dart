@@ -57,7 +57,8 @@ class _CategoryProductsScreenState extends ConsumerState<CategoryProductsScreen>
 
     // Чипы: у корня — «Весь раздел» + дочерние; у дочернего — «Весь раздел «родитель»» + соседние.
     final root = parent ?? node;
-    final subs = root?.children.where((c) => c.isActive).toList() ?? const <Category>[];
+    // Пустые подкатегории («0 товаров») клиенту не нужны; открытая по ссылке остаётся видна.
+    final subs = root?.children.where((c) => c.isActive && (c.productCount > 0 || c.slug == _slug)).toList() ?? const <Category>[];
 
     return Scaffold(
       appBar: AppBar(
@@ -108,7 +109,7 @@ class _CategoryProductsScreenState extends ConsumerState<CategoryProductsScreen>
                 ),
               ),
             ),
-            ...pagedProductSlivers(context, ref, _query),
+            ...pagedProductSlivers(context, ref, _query, onReset: _filters.narrows ? () => setState(() => _filters = const CatalogFilters()) : null),
           ],
         ),
       ),

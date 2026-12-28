@@ -58,7 +58,7 @@ Guest: phone null, phoneFormatted "", isGuest true. (= CustomerProfile)
 |---|---|---|---|
 | POST | /auth/guest | `{lang?}` | TokenPair (guest). Guest can send lists, chat, cart, view orders. |
 | POST | /auth/otp/request | `{phone, lang?}` | `{sent:true, retryAfter:60, devCode?:"1234"}`; 429 `{message,retryAfter}` |
-| POST | /auth/otp/verify | `{phone, code(4..6), name?}` | TokenPair. Send guest Bearer to merge guest data into phone profile. |
+| POST | /auth/otp/verify | `{phone, code(4..6), name?, lang?}` | TokenPair. Send guest Bearer to merge guest data into phone profile. |
 | POST | /auth/refresh | `{refreshToken}` | TokenPair; 401 → log in again |
 | POST | /auth/logout | `{refreshToken}` | 204 |
 | DELETE | /me | — | 204, verified phone only (guest 401) |
@@ -75,7 +75,7 @@ OTP: 4 digits, TTL 300 s, resend after 60 s, ≤5 codes/hour/phone. Demo SMS mod
 - `GET /catalog/suggest?q=&lang=` → ≤8 `{id, slug, name, price, oldPrice, unit, thumb, inStock}`
 - `GET /catalog/promotions?lang=` → `[{id, title, target:"PRODUCT"|"CATEGORY", discountType:"PERCENT"|"FIXED", discountValue, endsAt, product: Product|null, category:{id,slug,name}|null}]`
 - `GET /catalog/banners?lang=` → `[{id, imageUrl|null, imageMobileUrl|null, link|null, alt|null, bg}]`
-- `GET /pages/{delivery|contacts|privacy|offer|vacancies}` → `{slug, titleRu, titleTg, bodyRu, bodyTg, updatedAt}`
+- `GET /pages/{delivery|contacts|privacy|offer|vacancies}` → `{slug, titleRu, titleTg, bodyRu, bodyTg, updatedAt}`. Body markup: `## heading`, `- item`, `[text](/path)` link to an app page
 
 ## 3. Settings (public)
 `GET /settings/public` → `{deliveryFee, bannerIntervalSec, workHours:[{day 0..6 (0=Sun), enabled, open, close}], work:{isOpen, opensAt|null, opensDay:"today"|"tomorrow"|"later"|null}, store:{name, phone, address, email, instagram, whatsapp, telegram, appStoreUrl, googlePlayUrl}, greeting:{ru,tg}, ...}`.

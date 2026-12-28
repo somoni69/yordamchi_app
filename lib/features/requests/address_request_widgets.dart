@@ -19,9 +19,12 @@ const int _replyMax = 1000;
 /// Карточка ответа оператора по «Помощи с адресом»: адрес крупно, ориентир,
 /// «как пройти», кнопки карт и «Скопировать адрес».
 class AddressAnswerCard extends StatelessWidget {
-  const AddressAnswerCard({super.key, required this.answer, this.footer});
+  const AddressAnswerCard({super.key, required this.answer, this.footer, this.stale = false});
 
   final AddressAnswer answer;
+
+  /// Клиент попросил поискать ещё раз: это прежний ответ, новый готовится.
+  final bool stale;
   final Widget? footer;
 
   Future<void> _copy(BuildContext context) async {
@@ -56,6 +59,7 @@ class AddressAnswerCard extends StatelessWidget {
                   style: AppText.groupLabel.copyWith(color: AppColors.lapis),
                 ),
               ),
+              if (stale) AppBadge(label: context.t('addr.oldAnswer')),
             ],
           ),
           const SizedBox(height: 8),

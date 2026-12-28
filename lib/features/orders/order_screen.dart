@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/api/session.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/realtime/live_refresh.dart';
@@ -203,6 +204,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> with LiveRefresh {
           padding: const EdgeInsets.fromLTRB(8, 14, 8, 14),
           child: OrderTimeline(
             steps: o.timeline,
+            pickup: o.pickup,
             finished: o.status == OrderStatus.delivered || o.status == OrderStatus.closed,
           ),
         )
@@ -329,7 +331,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> with LiveRefresh {
                 total: o.total,
                 notes: [
                   if (o.weightPending) ReceiptNote(icon: LucideIcons.scale, text: context.t('order.weightPending'), color: AppColors.amber),
-                  ReceiptNote(
+                  if (o.paymentMethod != null || o.status != OrderStatus.cancelled) ReceiptNote(
                     icon: LucideIcons.banknote,
                     text: o.paymentMethod != null ? context.t('order.paid.${o.paymentMethod}') : context.t('order.payOnDelivery'),
                   ),
@@ -714,24 +716,27 @@ class _IconLine extends StatelessWidget {
   }
 }
 
-class _NotFound extends StatelessWidget {
+class _NotFound extends ConsumerWidget {
   const _NotFound({required this.id});
 
   final String id;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Уже вошёл по номеру — заказ чужой, и повторный вход не поможет: зовём в чат.
+    final profile = ref.watch(sessionProvider);
+    final canLogin = profile == null || profile.isGuest;
     return Center(
       child: SingleChildScrollView(
         child: EmptyState(
           icon: LucideIcons.receiptText,
           title: context.t('order.notFoundTitle'),
-          text: context.t('order.notFoundText'),
+          text: context.t(canLogin ? 'order.notFoundText' : 'order.notFoundHere'),
           actions: [
             AppButton(
-              label: context.t('nav.login'),
+              label: context.t(canLogin ? 'nav.login' : 'order.writeChat'),
               size: AppButtonSize.md,
-              onPressed: () => context.push(AppRoutes.login(next: AppRoutes.order(id))),
+              onPressed: () => context.push(canLogin ? AppRoutes.login(next: AppRoutes.order(id)) : AppRoutes.chat()),
             ),
           ],
         ),

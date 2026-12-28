@@ -184,6 +184,14 @@ String dateOnly(Object? date, [String lang = 'ru']) {
   return '${d.day} ${_monthName(d.month, lang)}';
 }
 
+/// Как [dateOnly], но с годом, когда дата дальше чем через ~11 месяцев: «5 декабря 2027».
+String dateUntil(Object? date, [String lang = 'ru', DateTime? now]) {
+  final d = toDushanbe(date);
+  if (d == null) return '';
+  final far = d.difference(toDushanbe(now ?? DateTime.now())!) > const Duration(days: 330);
+  return far ? '${dateOnly(date, lang)} ${d.year}' : dateOnly(date, lang);
+}
+
 /// Часы работы: соседние дни с одинаковым временем — одной строкой («Пн–Сб 08:00–22:00» или «Ежедневно 08:00–22:00»).
 /// [days] — записи `{day: 0..6 (0=Вс), enabled, open, close}`.
 List<String> formatWorkHours(

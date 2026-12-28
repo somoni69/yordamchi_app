@@ -107,14 +107,14 @@ class TestEnv {
     ],
   );
 
-  Widget app(Widget home, {List<Override> overrides = const [], ProfileRepo? profileRepo, GoRouter? router}) {
+  Widget app(Widget home, {List<Override> overrides = const [], ProfileRepo? profileRepo, GoRouter? router, bool realSettings = false}) {
     return ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         sessionStoreProvider.overrideWithValue(store),
         dictionariesProvider.overrideWithValue(dicts),
         profileRepoProvider.overrideWithValue(profileRepo ?? FakeProfileRepo(store)),
-        publicSettingsProvider.overrideWith((ref) async => samplePublicSettings),
+        if (!realSettings) publicSettingsProvider.overrideWith((ref) async => samplePublicSettings),
         ...overrides,
       ],
       child: Consumer(

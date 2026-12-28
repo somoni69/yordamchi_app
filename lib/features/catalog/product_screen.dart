@@ -290,7 +290,16 @@ class _GalleryState extends State<_Gallery> {
               fit: StackFit.expand,
               children: [
                 if (urls.isEmpty)
-                  const Center(child: Icon(LucideIcons.imageOff, size: 48, color: AppColors.ink3))
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(LucideIcons.imageOff, size: 48, color: AppColors.ink3),
+                        const SizedBox(height: 8),
+                        Text(context.t('product.noPhoto'), style: AppText.hint),
+                      ],
+                    ),
+                  )
                 else
                   PageView.builder(
                     controller: _page,
@@ -532,7 +541,8 @@ class _AddBarState extends ConsumerState<_AddBar> {
         variant: AppButtonVariant.outline,
         size: AppButtonSize.lg,
         expand: true,
-        onPressed: () => context.go(AppRoutes.home),
+        // товар уже в поле списка — печатать его второй раз не нужно
+        onPressed: () => context.go(AppRoutes.blankAdd(p.name)),
       );
     } else if (inCart > 0) {
       content = _BarRow(

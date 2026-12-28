@@ -58,7 +58,12 @@ class AppRoutes {
   static const profile = '/profile';
   static const addresses = '/profile/addresses';
   static String login({String? next}) => next == null || next.isEmpty ? '/login' : '/login?next=${Uri.encodeComponent(next)}';
-  static String chat({String? orderId}) => orderId == null || orderId.isEmpty ? '/chat' : '/chat?orderId=${Uri.encodeComponent(orderId)}';
+  /// [draft] — заготовка в поле ввода: «По заявке №…».
+  static String chat({String? orderId, String? draft}) {
+    final q = {if ((orderId ?? '').isNotEmpty) 'orderId': orderId!, if ((draft ?? '').isNotEmpty) 'draft': draft!};
+    return q.isEmpty ? '/chat' : '/chat?${[for (final e in q.entries) '${e.key}=${Uri.encodeComponent(e.value)}'].join('&')}';
+  }
+
   static String info(String slug) => '/info/${Uri.encodeComponent(slug)}';
 }
 
@@ -163,7 +168,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/chat',
         parentNavigatorKey: rootNavigatorKey,
-        builder: (_, s) => ChatScreen(orderId: s.uri.queryParameters['orderId']),
+        builder: (_, s) => ChatScreen(orderId: s.uri.queryParameters['orderId'], draft: s.uri.queryParameters['draft']),
       ),
       GoRoute(
         path: '/promo',

@@ -412,10 +412,13 @@ class WaitingBanner extends StatelessWidget {
 
 /// Заказ или заявка отменены: спокойный блок без красного крестика. [reason] — только если отменил не сам клиент.
 class CancelledBox extends StatelessWidget {
-  const CancelledBox({super.key, required this.title, this.reason});
+  const CancelledBox({super.key, required this.title, this.reason, this.action});
 
   final String title;
   final String? reason;
+
+  /// Кнопка под текстом: «Оставить новую заявку».
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -437,6 +440,7 @@ class CancelledBox extends StatelessWidget {
             const SizedBox(height: 2),
             Text(context.t('order.cancelReason', {'v': why}), style: AppText.text(size: 14.5, color: AppColors.ink2, height: 1.4)),
           ],
+          if (action != null) ...[const SizedBox(height: 12), action!],
         ],
       ),
     );

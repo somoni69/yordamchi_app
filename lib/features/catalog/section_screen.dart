@@ -310,7 +310,7 @@ class _SectionScreenState extends ConsumerState<SectionScreen> {
               ),
             ),
           ),
-          ...pagedProductSlivers(context, ref, query),
+          ...pagedProductSlivers(context, ref, query, onReset: _filters.narrows ? () => setState(() => _filters = const CatalogFilters()) : null),
         ],
       ),
     );

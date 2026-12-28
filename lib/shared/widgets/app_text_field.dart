@@ -159,8 +159,25 @@ String? phoneError(BuildContext context, String masked) {
 
 /// Маска телефона «+992 XX XXX XX XX» для TextField (код страны не стирается).
 class PhoneInputFormatter extends TextInputFormatter {
+  /// Каретка стояла в коде страны (коснулись начала поля): набранное относится к номеру, иначе первая цифра теряется.
+  String? _typedBeforeNumber(TextEditingValue oldValue, TextEditingValue newValue) {
+    const code = '+992 ';
+    final at = oldValue.selection;
+    final old = oldValue.text;
+    final added = newValue.text.length - old.length;
+    if (!old.startsWith(code) || !at.isValid || !at.isCollapsed || at.baseOffset >= code.length || added <= 0) return null;
+    final typed = newValue.text.substring(at.baseOffset, at.baseOffset + added);
+    if (newValue.text != old.replaceRange(at.baseOffset, at.baseOffset, typed) || !typed.contains(RegExp(r'\d'))) return null;
+    return phoneLocalDigits(old).isEmpty ? typed : '$old$typed';
+  }
+
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final before = _typedBeforeNumber(oldValue, newValue);
+    if (before != null) {
+      final text = phoneMask(before);
+      return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    }
     // стирают дальше кода страны: сам код остаётся, а не превращается в первые цифры номера
     final erasing = newValue.text.length < oldValue.text.length;
     final masked = newValue.text.trim().isEmpty || (erasing && '+992 '.startsWith(newValue.text)) ? '+992 ' : phoneMask(newValue.text);

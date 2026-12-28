@@ -116,7 +116,7 @@ class _PromoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final lang = context.lang.code;
     final img = promo.product?.thumb ?? promo.product?.image;
-    final until = promo.endsAt == null ? '' : context.t('promo.until', {'date': dateOnly(promo.endsAt, lang)});
+    final until = promo.endsAt == null ? '' : context.t('promo.until', {'date': dateUntil(promo.endsAt, lang)});
     return AppCard(
       onTap: () => _open(context),
       child: Column(

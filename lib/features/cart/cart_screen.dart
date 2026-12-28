@@ -63,9 +63,27 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   /// Ответили «Новый заказ», но форма не заполнена: после исправления второй раз не спрашиваем.
   bool _wantsNew = false;
 
+  late final AppLifecycleListener _lifecycle;
+  bool _visible = false;
+
+  /// Тариф могли поменять, пока корзина открыта: сверяемся, чтобы «Итого» не разошлось с заказом.
+  void _refreshFee() {
+    if (mounted && _visible) ref.invalidate(publicSettingsProvider);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    final opened = visible && !_visible;
+    _visible = visible;
+    if (opened) WidgetsBinding.instance.addPostFrameCallback((_) => _refreshFee());
+  }
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _refreshFee);
     _prefill(ref.read(sessionProvider));
     // Актуальные цены, наличие и разделы при открытии.
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshPrices(silent: true));
@@ -73,6 +91,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _name.dispose();
     _phone.dispose();
     _comment.dispose();

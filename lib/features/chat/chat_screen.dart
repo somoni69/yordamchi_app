@@ -37,10 +37,13 @@ import 'chat_widgets.dart';
 
 /// Чат с оператором — вкладка (`/messages`) и прямой переход поверх вкладок (`/chat?orderId=`).
 class ChatScreen extends ConsumerWidget {
-  const ChatScreen({super.key, this.orderId, this.isRootTab = false});
+  const ChatScreen({super.key, this.orderId, this.draft, this.isRootTab = false});
 
   /// Заказ, из которого открыли чат (контекст; сервер сам связывает сообщения с активным заказом).
   final String? orderId;
+
+  /// Заготовка в поле ввода: «По заявке №…» со страницы заявки.
+  final String? draft;
 
   /// Корневая вкладка: логотип в шапке, без кнопки «Назад».
   final bool isRootTab;
@@ -77,7 +80,7 @@ class ChatScreen extends ConsumerWidget {
           ),
         ),
         // Чат открыт всем: имя и телефон спросит шторка при первом сообщении. Поле списка — на главной.
-        data: (s) => _ChatBody(state: s, isRootTab: isRootTab),
+        data: (s) => _ChatBody(state: s, isRootTab: isRootTab, draft: draft),
       ),
     );
   }
@@ -167,10 +170,11 @@ List<OrderRef> _cancelRequest(ChatMessage m, List<OrderListItem> orders) {
 
 /// Лента + композер с быстрыми действиями (написать список, повтор прошлого заказа, помощь с адресом, каталог) и голосовыми.
 class _ChatBody extends ConsumerStatefulWidget {
-  const _ChatBody({required this.state, required this.isRootTab});
+  const _ChatBody({required this.state, required this.isRootTab, this.draft});
 
   final ChatState state;
   final bool isRootTab;
+  final String? draft;
 
   @override
   ConsumerState<_ChatBody> createState() => _ChatBodyState();
@@ -181,7 +185,7 @@ const String _kVoiceHintSeenKey = 'ydm.voiceHintSeen';
 
 class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
   final _scroll = ScrollController();
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.draft);
   final _inputFocus = FocusNode();
   final _picker = ImagePicker();
   final List<XFile> _photos = [];

@@ -53,9 +53,9 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
     final ok = await showConfirmDialog(
       context,
       icon: LucideIcons.mapPin,
-      title: context.t('account.removeAddress'),
+      title: context.t('account.removeAddressTitle'),
       text: a.chipLabel,
-      confirmLabel: context.t('account.removeAddress'),
+      confirmLabel: context.t('account.removeAddressConfirm'),
     );
     if (!ok || !mounted) return;
     await _run(a.id, () => ref.read(profileRepoProvider).deleteAddress(a.id), doneKey: 'app.account.addressRemoved');

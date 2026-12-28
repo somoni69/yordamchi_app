@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/api/session.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/realtime/live_refresh.dart';
@@ -178,6 +179,9 @@ class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh 
       return const Center(child: CircularProgressIndicator());
     }
     if (_req == null && _error != null) {
+      // Уже вошёл по номеру — заявка чужая, повторный вход не поможет: зовём в чат.
+      final profile = ref.watch(sessionProvider);
+      final canLogin = profile == null || profile.isGuest;
       final isClientError = _error is ApiException && (_error! as ApiException).status >= 400 && (_error! as ApiException).status < 500;
       return Center(
         child: SingleChildScrollView(
@@ -185,12 +189,12 @@ class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh 
               ? EmptyState(
                   icon: LucideIcons.searchX,
                   title: context.t('request.notFoundTitle'),
-                  text: context.t('request.notFoundText'),
+                  text: context.t(canLogin ? 'request.notFoundText' : 'order.notFoundHere'),
                   actions: [
                     AppButton(
-                      label: context.t('nav.login'),
-                      icon: LucideIcons.logIn,
-                      onPressed: () => context.push(AppRoutes.login(next: AppRoutes.request(widget.id))),
+                      label: context.t(canLogin ? 'nav.login' : 'order.writeChat'),
+                      icon: canLogin ? LucideIcons.logIn : LucideIcons.messagesSquare,
+                      onPressed: () => context.push(canLogin ? AppRoutes.login(next: AppRoutes.request(widget.id)) : AppRoutes.chat()),
                     ),
                   ],
                 )
@@ -230,6 +234,15 @@ class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh 
             CancelledBox(
               title: context.t(r.cancelledByClient ? 'request.youCancelled' : 'request.cancelledTitle'),
               reason: r.cancelledByClient ? null : r.cancelReason,
+              action: r.section.slug.isEmpty
+                  ? null
+                  : AppButton(
+                      key: const ValueKey('req-new'),
+                      label: context.t('request.newRequest'),
+                      variant: AppButtonVariant.soft,
+                      size: AppButtonSize.sm,
+                      onPressed: () => context.push(AppRoutes.section(r.section.slug)),
+                    ),
             )
           else
             AppCard(padding: const EdgeInsets.fromLTRB(8, 14, 8, 14), child: RequestTimeline(request: r)),
@@ -271,6 +284,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh 
             gap,
             AddressAnswerCard(
               answer: r.answer!,
+              stale: r.status.isWaitingFor(r.form),
               footer: r.canReply ? AddressReplyBox(request: r, onUpdated: (u) => setState(() => _req = u)) : null,
             ),
           ] else if (r.isAddress && r.canReply) ...[
@@ -345,7 +359,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh 
             variant: AppButtonVariant.soft,
             size: AppButtonSize.lg,
             expand: true,
-            onPressed: () => context.push(AppRoutes.chat()),
+            onPressed: () => context.push(AppRoutes.chat(draft: context.t('request.chatDraft', {'n': r.number}))),
           ),
           if (r.canCancel) ...[
             const SizedBox(height: 10),

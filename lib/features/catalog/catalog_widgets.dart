@@ -475,7 +475,8 @@ class CategoryChip extends StatelessWidget {
 }
 
 /// Лента товаров с пагинацией, пустым состоянием и ошибками — набор sliver'ов для CustomScrollView.
-List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQuery query, {VoidCallback? onSendList}) {
+/// [onReset] — включены фильтры: пустота из-за них говорит про фильтры и даёт «Сбросить».
+List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQuery query, {VoidCallback? onSendList, VoidCallback? onReset}) {
   final provider = productPagerProvider(query);
   final value = ref.watch(provider);
   final data = value.value;
@@ -496,6 +497,7 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
 
   if (data.items.isEmpty) {
     final searchQ = (query.q ?? '').trim();
+    final filtered = searchQ.isEmpty && onReset != null;
     return [
       SliverFillRemaining(
         hasScrollBody: false,
@@ -503,13 +505,20 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
           child: EmptyState(
             icon: LucideIcons.searchX,
             title: context.t('catalog.emptyTitle'),
-            text: searchQ.isNotEmpty ? context.t('catalog.emptySearch', {'q': searchQ}) : context.t('catalog.emptyText'),
+            text: searchQ.isNotEmpty ? context.t('catalog.emptySearch', {'q': searchQ}) : context.t(filtered ? 'catalog.emptyFiltered' : 'catalog.emptyText'),
             actions: [
               AppButton(
                 label: context.t('catalog.sendList'),
                 icon: LucideIcons.notebookPen,
                 onPressed: onSendList ?? () => context.go(searchQ.isNotEmpty ? AppRoutes.blankAdd(searchQ) : AppRoutes.home),
               ),
+              if (filtered)
+                AppButton(
+                  key: const ValueKey('empty-reset'),
+                  label: context.t('catalog.reset'),
+                  variant: AppButtonVariant.outline,
+                  onPressed: onReset,
+                ),
             ],
           ),
         ),
