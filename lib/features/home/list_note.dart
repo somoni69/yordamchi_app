@@ -190,7 +190,8 @@ class _ListNoteState extends ConsumerState<ListNote> {
 
   void _showCount({required bool question, required bool unsure}) {
     final lines = countLines(_text.text);
-    final count = unsure ? math.max(lines > 0 ? 1 : 0, lines + _extra) : lines;
+    // «молоко 2 не надо» — товаров нет, и числа на кнопке тоже
+    final count = unsure ? math.max(0, lines + _extra) : lines;
     final hasText = _text.text.trim().isNotEmpty;
     if (count == _count && question == _question && hasText == _hasText) return;
     void apply() {
@@ -207,7 +208,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
 
   Future<void> _askCount(String text) async {
     try {
-      final n = await ref.read(listsRepoProvider).countItems(text);
+      final n = (await ref.read(listsRepoProvider).countItems(text)).count;
       if (!mounted || _text.text != text) return;
       _extra = n - countLines(text);
       _showCount(question: false, unsure: true);
@@ -425,6 +426,15 @@ class _ListNoteState extends ConsumerState<ListNote> {
     _showComment = false;
   }
 
+  /// «Молоко 2 не надо», «отмените»: товаров в тексте нет, это решает сервер. Нет связи — отправляем как список.
+  Future<bool> _onlyRefuses(String text) async {
+    try {
+      return (await ref.read(listsRepoProvider).countItems(text).timeout(const Duration(seconds: 5))).message;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _submit() async {
     if (_busy) return;
     final rec = _recording ? await _stopVoice(toastOnShort: false) : _rec;
@@ -438,22 +448,26 @@ class _ListNoteState extends ConsumerState<ListNote> {
     }
     FocusScope.of(context).unfocus();
 
-    // Только вопрос текстом: фото и голосовое — это список.
-    final isQuestion = text.isNotEmpty && _photos.isEmpty && rec == null && isQuestionLine(text);
+    // Вопрос или отказ — сообщение оператору, а не заказ. Фото и голосовое — всегда список.
+    final onlyText = text.isNotEmpty && _photos.isEmpty && rec == null;
+    var isMessage = onlyText && isQuestionLine(text);
     final sendViaChat = widget.sendViaChat && widget.onSent == null;
 
     // Прежний заказ не доставлен: добавить товары к нему (доставка одна) или оформить новый.
     OpenOrder? addTo;
     var newOrder = false;
-    if (sendViaChat && !isQuestion) {
+    if (sendViaChat && !isMessage) {
       setState(() => _busy = true);
-      final open = await fetchOpenOrder(ref);
+      final (open, refusal) = await (fetchOpenOrder(ref), onlyText ? _onlyRefuses(text) : Future.value(false)).wait;
       if (!mounted) return;
       setState(() => _busy = false);
-      final answer = await askOpenOrder(context, open);
-      if (answer == null || !mounted) return;
-      addTo = answer.addTo;
-      newOrder = answer.newOrder;
+      isMessage = refusal;
+      if (!isMessage) {
+        final answer = await askOpenOrder(context, open);
+        if (answer == null || !mounted) return;
+        addTo = answer.addTo;
+        newOrder = answer.newOrder;
+      }
     }
 
     var d = _deliveryOverride;
@@ -468,12 +482,12 @@ class _ListNoteState extends ConsumerState<ListNote> {
         fallbackName: widget.fallbackName ?? prefs.name,
         fallbackPhone: widget.fallbackPhone ?? prefs.phone,
         fallbackAddresses: widget.savedAddresses,
-        needAddress: !isQuestion,
+        needAddress: !isMessage,
       );
       if (!hasOverrideEnough) {
         final res = await showContactSheet(
           context,
-          needAddress: !isQuestion,
+          needAddress: !isMessage,
           initialName: widget.fallbackName ?? profile?.name ?? prefs.name,
           initialPhone: widget.fallbackPhone ?? profile?.effectivePhoneFormatted ?? prefs.phone,
           savedAddresses: widget.savedAddresses,
@@ -526,7 +540,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
           );
           if (!mounted) return;
           _clearNote();
-        } else if (!isQuestion) {
+        } else if (!isMessage) {
           await ref.read(listsRepoProvider).sendList(
             text: text,
             comment: _showComment ? _comment.text : null,
@@ -554,11 +568,11 @@ class _ListNoteState extends ConsumerState<ListNote> {
           );
         }
 
-        if (isQuestion) {
-          await ref.read(chatControllerProvider.notifier).send(text: text);
+        if (isMessage) {
+          final comment = _showComment ? _comment.text.trim() : '';
+          await ref.read(chatControllerProvider.notifier).send(text: comment.isEmpty ? text : '$text\n$comment');
           if (!mounted) return;
-          _text.clear();
-          _persistDraft('');
+          _clearNote();
         }
 
         if (!mounted) return;
@@ -571,7 +585,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
         ref.invalidate(myOrdersProvider);
         ref.invalidate(chatControllerProvider);
         unawaited(ref.read(profileRepoProvider).me().then((_) {}, onError: (_) {}));
-        if (!isQuestion) {
+        if (!isMessage) {
           showToast(
             context,
             addTo != null ? context.t('addition.added', {'n': addTo.number}) : context.t('app.account.chat.listSent'),

@@ -21,7 +21,7 @@ import '../../data/repositories/lists_repo.dart';
 import '../../data/repositories/profile_repo.dart';
 import '../../router.dart';
 import '../../shared/widgets/widgets.dart';
-import '../chat/chat_controller.dart' show confirmedHereProvider;
+import '../chat/chat_controller.dart' show chatControllerProvider, confirmedHereProvider;
 import '../orders/cancel_order.dart';
 import '../orders/delivery_time.dart';
 import '../orders/extra_card.dart';
@@ -295,8 +295,20 @@ class _SelectionScreenState extends ConsumerState<SelectionScreen> with LiveRefr
     await _edit(item.id, () => _repo.replaceItem(widget.token, item.id, pid));
   }
 
+  /// Товара нет в каталоге: просим оператора найти его — заказ возвращается к нему.
+  Future<void> _ask(String text) async {
+    await _qty.save();
+    _seq++;
+    final d = await _repo.askOperator(widget.token, text);
+    if (!mounted) return;
+    _apply(d);
+    ref.invalidate(myOrdersProvider);
+    ref.invalidate(chatControllerProvider);
+    showToast(context, context.t('selection.asked', {'item': text}), tone: ToastTone.success);
+  }
+
   Future<void> _add() async {
-    final pid = await showProductChooser(context, title: context.t('selection.addTitle'));
+    final pid = await showProductChooser(context, title: context.t('selection.addTitle'), onAsk: _ask);
     if (pid == null || !mounted) return;
     const key = '__add__';
     setState(() => _busy.add(key));
@@ -962,10 +974,10 @@ class SelectionStateView extends StatelessWidget {
           if (Art.forIcon(icon) case final art?) Icon3D(art, size: 88) else Icon(icon, size: 52, color: color),
           const SizedBox(height: 14),
           Text(context.t('selection.state.$key', {'n': s.number}), textAlign: TextAlign.center, style: AppText.pageTitle),
-          if (key == 'confirmed' && !s.isOwner) ...[
+          if (key == 'picking' || (key == 'confirmed' && !s.isOwner)) ...[
             const SizedBox(height: 8),
             Text(
-              context.t('app.flow.selection.confirmedText'),
+              context.t(key == 'picking' ? 'selection.pickingText' : 'app.flow.selection.confirmedText'),
               textAlign: TextAlign.center,
               style: AppText.text(size: 15, color: AppColors.ink2, height: 1.45),
             ),

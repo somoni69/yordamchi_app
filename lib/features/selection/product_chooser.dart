@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_client.dart';
 import '../../core/format/format.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/theme/app_theme.dart';
@@ -13,25 +15,28 @@ import '../../data/repositories/catalog_repo.dart';
 import '../../shared/widgets/widgets.dart';
 
 /// Выбор товара в подборку («Заменить» / «Добавить»): варианты Автоподбора + поиск по каталогу.
-/// Возвращает id выбранного товара (или null).
-Future<String?> showProductChooser(BuildContext context, {required String title, OrderItem? item}) {
+/// Возвращает id выбранного товара (или null). [onAsk] — в каталоге не нашлось: попросить оператора; просьба ушла — шторка закрывается.
+Future<String?> showProductChooser(BuildContext context, {required String title, OrderItem? item, Future<void> Function(String text)? onAsk}) {
   final line = item?.sourceLine;
   return showAppBottomSheet<String>(
     context,
     title: title,
     description: line != null && line.isNotEmpty ? context.t('selection.fromYourList', {'line': line}) : null,
-    builder: (_) => ProductChooser(alternatives: item?.alternatives ?? const []),
+    builder: (_) => ProductChooser(alternatives: item?.alternatives ?? const [], onAsk: onAsk),
   );
 }
 
 /// Содержимое шторки выбора: поле поиска; <2 символов — `alternatives`, иначе GET /catalog/suggest (debounce 300 мс).
 class ProductChooser extends ConsumerStatefulWidget {
-  const ProductChooser({super.key, this.alternatives = const [], this.onPick});
+  const ProductChooser({super.key, this.alternatives = const [], this.onPick, this.onAsk});
 
   final List<ProductLite> alternatives;
 
   /// По умолчанию — закрыть шторку с id товара.
   final ValueChanged<String>? onPick;
+
+  /// «Попросить оператора найти «чай»».
+  final Future<void> Function(String text)? onAsk;
 
   @override
   ConsumerState<ProductChooser> createState() => _ProductChooserState();
@@ -45,6 +50,8 @@ class _ProductChooserState extends ConsumerState<ProductChooser> {
   List<ProductLite> _found = const [];
   bool _searching = false;
   int _seq = 0;
+  bool _asking = false;
+  String? _askError;
 
   @override
   void dispose() {
@@ -53,10 +60,11 @@ class _ProductChooserState extends ConsumerState<ProductChooser> {
     super.dispose();
   }
 
-  String get _query => _q.text.trim();
+  String get _query => _q.text.trim().replaceAll(RegExp(r'\s+'), ' ');
 
   void _onChanged(String _) {
     _timer?.cancel();
+    _askError = null;
     final q = _query;
     if (q.length < 2) {
       _seq++;
@@ -96,6 +104,22 @@ class _ProductChooserState extends ConsumerState<ProductChooser> {
     }
   }
 
+  Future<void> _ask() async {
+    if (_asking) return;
+    setState(() {
+      _asking = true;
+      _askError = null;
+    });
+    try {
+      await widget.onAsk!(_query);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) setState(() => _askError = errorText(e));
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final searchMode = _query.length >= 2;
@@ -107,6 +131,8 @@ class _ProductChooserState extends ConsumerState<ProductChooser> {
         TextField(
           controller: _q,
           onChanged: _onChanged,
+          enabled: !_asking,
+          inputFormatters: [LengthLimitingTextInputFormatter(100)],
           textInputAction: TextInputAction.search,
           style: AppText.input,
           decoration: InputDecoration(
@@ -157,7 +183,7 @@ class _ProductChooserState extends ConsumerState<ProductChooser> {
           )
         else if (list.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32),
+            padding: EdgeInsets.fromLTRB(0, 32, 0, searchMode && widget.onAsk != null ? 16 : 32),
             child: Text(
               searchMode ? context.t('selection.nothingFound') : context.t('selection.typeToSearch'),
               textAlign: TextAlign.center,
@@ -166,6 +192,24 @@ class _ProductChooserState extends ConsumerState<ProductChooser> {
           )
         else
           for (final p in list) _ChooserRow(product: p, onTap: p.inStock ? () => _pick(p) : null),
+        if (searchMode && !_searching && list.isEmpty && widget.onAsk != null) ...[
+          AppButton(
+            key: const ValueKey('ask-operator'),
+            label: context.t('selection.askOperator', {'item': _query}),
+            icon: LucideIcons.messagesSquare,
+            size: AppButtonSize.lg,
+            expand: true,
+            loading: _asking,
+            onPressed: _ask,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _askError ?? context.t('selection.askHint'),
+            textAlign: TextAlign.center,
+            style: AppText.text(size: 14, color: _askError == null ? AppColors.ink2 : AppColors.pomegranate, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+        ],
       ],
     );
   }

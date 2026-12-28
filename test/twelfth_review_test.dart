@@ -30,9 +30,9 @@ class _Lists extends ListsRepo {
   final List<String?> confirmed = [];
 
   @override
-  Future<int> countItems(String text) async {
+  Future<({int count, bool message})> countItems(String text) async {
     counted.add(text);
-    return 3;
+    return (count: 3, message: false);
   }
 
   @override

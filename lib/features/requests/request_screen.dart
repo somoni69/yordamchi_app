@@ -189,7 +189,7 @@ class _RequestScreenState extends ConsumerState<RequestScreen> with LiveRefresh 
               ? EmptyState(
                   icon: LucideIcons.searchX,
                   title: context.t('request.notFoundTitle'),
-                  text: context.t(canLogin ? 'request.notFoundText' : 'order.notFoundHere'),
+                  text: context.t(canLogin ? 'request.notFoundText' : 'request.notFoundHere'),
                   actions: [
                     AppButton(
                       label: context.t(canLogin ? 'nav.login' : 'order.writeChat'),

@@ -28,7 +28,11 @@ class ListsRepo {
   // ------------------------------------------------------------------ lists
 
   /// POST /lists/count — сколько товаров в тексте: «хлеб сахар» — два, это знает только каталог.
-  Future<int> countItems(String text) async => asInt(asMap(await _api.post('/lists/count', body: {'text': text}, anonymous: true))['count']);
+  /// `message` — в тексте только отказ («молоко 2 не надо»): это сообщение оператору, а не заказ.
+  Future<({int count, bool message})> countItems(String text) async {
+    final j = asMap(await _api.post('/lists/count', body: {'text': text}, anonymous: true));
+    return (count: asInt(j['count']), message: asBool(j['message']));
+  }
 
   /// POST /lists (multipart). Нужен текст или фото. [photos] — пути файлов (XFile.path).
   /// Поля доставки необязательны: если не переданы, сервер берёт данные профиля.
@@ -101,6 +105,10 @@ class ListsRepo {
   /// POST /selections/{token}/items — добавить товар из каталога.
   Future<OrderView> addItem(String token, String productId, {double? quantity}) async =>
       _order(await _api.post('/selections/${Uri.encodeComponent(token)}/items', body: {'productId': productId, 'quantity': ?quantity}, query: _lang));
+
+  /// POST /selections/{token}/ask — товара нет в каталоге: просим оператора найти его, заказ возвращается к нему.
+  Future<OrderView> askOperator(String token, String text) async =>
+      _order(await _api.post('/selections/${Uri.encodeComponent(token)}/ask', body: {'text': text}, query: _lang));
 
   /// POST /selections/{token}/confirm (ТЗ v2, часть 2: без SMS-кода; все поля необязательны).
   /// `addressId` — сохранённый адрес клиента (текст, ориентир, точка); иначе `address` + `landmark?`.

@@ -166,7 +166,8 @@ No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not lo
 - `GET /orders/open` → `{order: {id, number, token, status, mode, fee} | null}`, `mode`: picking | awaiting | assembling | courier.
 - `POST /lists` and `POST /orders/cart` take `addToOrderId` or `newOrder: true`. For the web a second order without either gives 409 `OPEN_ORDER`; the app is not checked, so it asks itself.
 - `POST /chat/kind` `{text}` → `{list}`: will this text become an order.
-- `POST /lists/count` `{text}` → `{count}` (no auth): items in the list text, for «Отправить · N товаров».
+- `POST /lists/count` `{text}` → `{count, message}` (no auth): items in the list text, for «Отправить · N товаров»; `message: true` — only a refusal («молоко 2 не надо»), send it to the chat instead of `POST /lists`.
+- `POST /selections/{token}/ask` `{text}` (2–100) → OrderView: ask the operator to find a product, `AWAITING_CLIENT` → `PICKING`.
 - `POST /chat/messages/{id}/addition` also takes `action: cancel` (`state: dismissed`).
 - `POST /selections/{token}/extra` `{action: confirm|decline, total}`; 409 `PRICES_CHANGED` with the new `order`.
 - `POST /selections/{token}/confirm` also takes `lat`, `lng`.
