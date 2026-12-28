@@ -143,6 +143,16 @@ class PushService {
     }
   }
 
+  /// Уведомления запрещены в настройках телефона: сам телефон больше не спросит, включить можно только там.
+  Future<bool> isDenied() async {
+    if (!_available) return false;
+    try {
+      return (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus == AuthorizationStatus.denied;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// POST /me/devices для текущего покупателя (один раз на покупателя/токен).
   Future<void> registerDevice() async {
     final token = _token;

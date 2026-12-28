@@ -1,4 +1,5 @@
 export 'address_fields.dart';
+export 'action_bar.dart';
 export 'app_badge.dart';
 export 'app_bottom_sheet.dart';
 export 'app_button.dart';

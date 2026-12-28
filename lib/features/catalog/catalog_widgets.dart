@@ -497,22 +497,36 @@ List<Widget> pagedProductSlivers(BuildContext context, WidgetRef ref, ProductQue
 
   if (data.items.isEmpty) {
     final searchQ = (query.q ?? '').trim();
-    final filtered = searchQ.isEmpty && onReset != null;
+    // Товары есть, но их спрятал фильтр: говорим именно об этом и показываем, как их вернуть.
+    final hidden = onReset == null
+        ? 0
+        : ref.watch(productPagerProvider(ProductQuery(section: query.section, q: query.q, category: query.category, sort: query.sort))).value?.total ?? 0;
+    final filtered = onReset != null && (searchQ.isEmpty || hidden > 0);
+    final byPrice = query.minPrice != null || query.maxPrice != null;
+    final reason = [query.promo ?? false, query.inStock ?? false, byPrice].where((on) => on).length > 1
+        ? 'noneFiltered'
+        : (query.promo ?? false) ? 'nonePromo' : ((query.inStock ?? false) ? 'noneInStock' : 'nonePrice');
+    final send = AppButton(
+      label: context.t('catalog.sendList'),
+      icon: LucideIcons.notebookPen,
+      variant: hidden > 0 ? AppButtonVariant.outline : AppButtonVariant.primary,
+      onPressed: onSendList ?? () => context.go(searchQ.isNotEmpty ? AppRoutes.blankAdd(searchQ) : AppRoutes.home),
+    );
     return [
       SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
           child: EmptyState(
             icon: LucideIcons.searchX,
-            title: context.t('catalog.emptyTitle'),
-            text: searchQ.isNotEmpty ? context.t('catalog.emptySearch', {'q': searchQ}) : context.t(filtered ? 'catalog.emptyFiltered' : 'catalog.emptyText'),
+            title: hidden > 0 && searchQ.isNotEmpty ? context.t('catalog.$reason', {'q': searchQ}) : context.t('catalog.emptyTitle'),
+            text: searchQ.isEmpty
+                ? context.t(filtered ? 'catalog.emptyFiltered' : 'catalog.emptyText')
+                : (hidden > 0 ? context.t('catalog.noneText') : context.t('catalog.emptySearch', {'q': searchQ})),
             actions: [
-              AppButton(
-                label: context.t('catalog.sendList'),
-                icon: LucideIcons.notebookPen,
-                onPressed: onSendList ?? () => context.go(searchQ.isNotEmpty ? AppRoutes.blankAdd(searchQ) : AppRoutes.home),
-              ),
-              if (filtered)
+              if (hidden > 0)
+                AppButton(key: const ValueKey('empty-show-all'), label: context.t('catalog.showAll', {'count': hidden}), onPressed: onReset),
+              send,
+              if (filtered && hidden == 0)
                 AppButton(
                   key: const ValueKey('empty-reset'),
                   label: context.t('catalog.reset'),

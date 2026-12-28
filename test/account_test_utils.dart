@@ -86,7 +86,7 @@ class TestEnv {
   }
 
   /// Главная с маршрутами: после отправки списка приложение переходит на вкладку чата.
-  Widget homeApp({List<Override> overrides = const [], ProfileRepo? profileRepo}) => app(
+  Widget homeApp({List<Override> overrides = const [], ProfileRepo? profileRepo, List<AppSection> sections = const []}) => app(
     const SizedBox.shrink(),
     profileRepo: profileRepo,
     router: GoRouter(
@@ -97,7 +97,7 @@ class TestEnv {
       ],
     ),
     overrides: [
-      sectionsProvider.overrideWith((ref) async => const []),
+      sectionsProvider.overrideWith((ref) async => sections),
       bannersProvider.overrideWith((ref) async => const []),
       promotionsProvider.overrideWith((ref) async => const []),
       newProductsProvider.overrideWith((ref) async => const []),

@@ -30,6 +30,9 @@ class ChatAttachment {
 /// Заказ в кнопке «Отменить заказ №…».
 typedef OrderRef = ({String id, int number});
 
+/// Заказ в кнопке «Подтвердить заказ №…».
+typedef AgreeRef = ({String id, String token});
+
 class ChatMeta {
   const ChatMeta({
     this.kind,
@@ -57,7 +60,19 @@ class ChatMeta {
     this.orders = const [],
     this.sentAt,
     this.texts = const {},
+    this.agree = const [],
+    this.brief = const {},
+    this.orderDone = false,
   });
+
+  /// Клиент согласен (`kind == 'agree'`, пишет сайт): заказы, которые ждут подтверждения.
+  final List<AgreeRef> agree;
+
+  /// Правка заказа одной строкой, без суммы (`event == 'edited'`), по языкам; у старых сообщений нет.
+  final Map<String, String> brief;
+
+  /// Заказ, о котором сообщение, уже доставлен.
+  final bool orderDone;
 
   /// selection | address | status | autoreply | addition | ...
   final String? kind;
@@ -146,6 +161,11 @@ class ChatMeta {
     orders: asList(j['orders'], (o) => (id: asString(o['id']), number: asInt(o['number']))),
     sentAt: asDate(j['sentAt']),
     texts: {for (final e in asMap(j['texts']).entries) if (e.value is String) e.key: e.value as String},
+    agree: j['kind'] == 'agree'
+        ? asList(j['orders'], (o) => (id: asString(o['id']), token: asString(o['token']))).where((o) => o.token.isNotEmpty).toList()
+        : const [],
+    brief: {for (final e in asMap(j['brief']).entries) if (e.value is String) e.key: e.value as String},
+    orderDone: asBool(j['orderDone']),
   );
 }
 

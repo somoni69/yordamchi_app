@@ -40,10 +40,13 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _scroll = ScrollController();
+  final _submitKey = GlobalKey();
+  final _sticky = ValueNotifier<StickySend?>(null);
 
   @override
   void dispose() {
     _scroll.dispose();
+    _sticky.dispose();
     super.dispose();
   }
 
@@ -83,37 +86,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
       ),
-      body: RefreshIndicator(
-        color: AppColors.lapis,
-        onRefresh: _refresh,
-        child: ListView(
-          controller: _scroll,
-          padding: EdgeInsets.only(bottom: 32 + MediaQuery.paddingOf(context).bottom),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          children: [
-            const _CurrentOrderCard(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
-              child: _Hero(settings: settings, initialAdd: widget.initialAdd, known: known),
-            ),
-            const _RepeatLastCard(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
-              child: known ? _TrustRow(deliveryFee: settings?.deliveryFee) : _HowItWorksCard(deliveryFee: settings?.deliveryFee),
-            ),
-            const SizedBox(height: 18),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.page),
-              child: _CatalogSearchField(),
-            ),
-            const _SectionsSection(),
-            const _CategoriesSection(),
-            const _PromotionsSection(),
-            const _PopularProductsSection(),
-            const SizedBox(height: 16),
-            _BannersSection(intervalSec: settings?.bannerIntervalSec ?? 5),
-            const _NewProductsSection(),
-          ],
+      body: ValueListenableBuilder<StickySend?>(
+        valueListenable: _sticky,
+        builder: (context, send, list) => ActionBarHost(
+          target: _submitKey,
+          show: send != null,
+          bar: AppButton(
+            key: const ValueKey('sticky-send'),
+            label: send?.label ?? '',
+            icon: LucideIcons.sendHorizontal,
+            size: AppButtonSize.lg,
+            expand: true,
+            loading: send?.busy ?? false,
+            onPressed: send?.onTap,
+          ),
+          child: list!,
+        ),
+        child: RefreshIndicator(
+          color: AppColors.lapis,
+          onRefresh: _refresh,
+          child: CustomScrollView(
+            controller: _scroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              // записка — отдельно от списка ниже: прокрутили далеко, а фото, запись и «Отправить» остаются
+              const SliverToBoxAdapter(child: _CurrentOrderCard()),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
+                  child: _Hero(settings: settings, initialAdd: widget.initialAdd, known: known, submitKey: _submitKey, sticky: _sticky),
+                ),
+              ),
+              SliverList.list(
+                children: [
+                  const _RepeatLastCard(),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 0),
+                    child: known ? _TrustRow(deliveryFee: settings?.deliveryFee) : _HowItWorksCard(deliveryFee: settings?.deliveryFee),
+                  ),
+                  const SizedBox(height: 18),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: AppSpacing.page),
+                    child: _CatalogSearchField(),
+                  ),
+                  const _SectionsSection(),
+                  const _CategoriesSection(),
+                  const _PromotionsSection(),
+                  const _PopularProductsSection(),
+                  const SizedBox(height: 16),
+                  _BannersSection(intervalSec: settings?.bannerIntervalSec ?? 5),
+                  const _NewProductsSection(),
+                ],
+              ),
+              SliverToBoxAdapter(
+                child: ValueListenableBuilder<StickySend?>(
+                  valueListenable: _sticky,
+                  builder: (context, send, _) => SizedBox(height: 32 + MediaQuery.paddingOf(context).bottom + (send == null ? 0 : kActionBarHeight)),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -121,7 +153,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.settings, required this.known, this.initialAdd});
+  const _Hero({required this.settings, required this.known, required this.submitKey, required this.sticky, this.initialAdd});
+
+  final GlobalKey submitKey;
+  final ValueNotifier<StickySend?> sticky;
 
   final PublicSettings? settings;
 
@@ -151,6 +186,8 @@ class _Hero extends StatelessWidget {
           initialAdd: initialAdd,
           submitLabel: context.t('start.send'),
           showCommentButton: known,
+          submitKey: submitKey,
+          sticky: sticky,
         ),
       ],
     );

@@ -77,7 +77,6 @@ class SectionTiles extends StatelessWidget {
   String _subtitle(AppSection s) => compact ? '' : (s.subtitle ?? '').trim();
 
   Widget _tile(int i, TextStyle nameStyle, double textHeight) {
-    if (i >= sections.length) return const SizedBox.shrink();
     final (bg, fg) = _tones[i % _tones.length];
     return _SectionTile(section: sections[i], bg: bg, fg: fg, compact: compact, padding: _padding, subtitle: _subtitle(sections[i]), nameStyle: nameStyle, textHeight: textHeight);
   }
@@ -98,8 +97,8 @@ class SectionTiles extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(child: _tile(i, nameStyle, textHeight)),
-                    const SizedBox(width: _gap),
-                    Expanded(child: _tile(i + 1, nameStyle, textHeight)),
+                    // нечётная последняя — на всю ширину: без «Услуг» их три, рядом осталась бы дыра
+                    if (i + 1 < sections.length) ...[const SizedBox(width: _gap), Expanded(child: _tile(i + 1, nameStyle, textHeight))],
                   ],
                 ),
               ),

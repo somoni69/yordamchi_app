@@ -34,15 +34,22 @@ import 'chat_widgets.dart';
 /// позиции с фото/ценой/степпером/удалением, варианты брендов (кроме ручных позиций),
 /// чек, выбор сохранённого адреса (`addressId`), одобрение в 1 тап БЕЗ SMS и «Изменить» в чат.
 class InlineSelectionCard extends ConsumerStatefulWidget {
-  const InlineSelectionCard({super.key, required this.meta, this.onOpenFull, this.onOpenOrder});
+  const InlineSelectionCard({super.key, required this.meta, this.onOpenFull, this.onOpenOrder, this.agreeOnly = false});
 
   final ChatMeta meta;
   final ValueChanged<String>? onOpenFull;
   final ValueChanged<String>? onOpenOrder;
 
+  /// Только «Подтвердить заказ №… · сумма» под ответом клиента «да»: сумма и адрес — из живого заказа.
+  final bool agreeOnly;
+
   @override
   ConsumerState<InlineSelectionCard> createState() => _InlineSelectionCardState();
 }
+
+/// Куда везти, как выбрано в карточке заказа: кнопка под «да» подтверждает с тем же адресом. По токену заказа.
+typedef _ChosenDelivery = ({String? addressId, bool manual, String address, String landmark, GeoPoint? point, String phone});
+final _chosenDeliveryProvider = Provider<Map<String, _ChosenDelivery>>((ref) => {});
 
 /// id строки «адрес из заказа», которого нет среди сохранённых.
 const String _orderAddressId = '__order__';
@@ -294,6 +301,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
       _point = saved.address.hasPoint ? saved.address.point : null;
       _phone = saved.phone;
     });
+    _rememberDelivery();
     await ref.read(deliveryPrefsProvider.notifier).save(address: saved.address.text.trim(), landmark: landmark, phone: saved.phone);
     // Тихо сохраняем новый адрес в профиль, если его там ещё нет.
     final curProfile = ref.read(sessionProvider);
@@ -311,9 +319,27 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
     }
   }
 
+  void _rememberDelivery() => ref.read(_chosenDeliveryProvider)[_token] = (
+    addressId: _selectedAddressId,
+    manual: _useManualAddress,
+    address: _address,
+    landmark: _landmark,
+    point: _point,
+    phone: _phone,
+  );
+
   Future<void> _approve() async {
     final s = _s;
     if (s == null || _confirming) return;
+    final chosen = widget.agreeOnly ? ref.read(_chosenDeliveryProvider)[_token] : null;
+    if (chosen != null) {
+      _selectedAddressId = chosen.addressId;
+      _useManualAddress = chosen.manual;
+      _address = chosen.address;
+      _landmark = chosen.landmark;
+      _point = chosen.point;
+      _phone = chosen.phone;
+    }
     _seedDefaults(s);
     final profile = ref.read(sessionProvider);
     final addrId = _resolvedAddressId(s, profile);
@@ -405,6 +431,7 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
     ref.listen<AppLang>(localeProvider, (_, _) => _load(silent: true));
 
     final s = _s == null ? null : _qty.applyTo(_s!);
+    if (widget.agreeOnly && (s == null || s.status != OrderStatus.awaitingClient || !s.can.edit || s.activeItems.isEmpty)) return const SizedBox.shrink();
     if (s == null) {
       return _FallbackView(meta: widget.meta, loading: _loading, hasError: _error != null, onRetry: _load, onOpen: widget.onOpenFull);
     }
@@ -422,6 +449,26 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
     final displayLandmark = activeSaved?.landmark ?? (_useManualAddress ? _landmark : (s.landmark ?? _landmark));
     final waitingTruck = s.needsTruck && s.truckFee == null;
     final canApprove = s.activeItems.isNotEmpty && s.can.confirm && !waitingTruck && !_confirming;
+    if (widget.agreeOnly) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_changes != null) ...[_InlineChangesAlert(changes: _changes!, lang: lang), const SizedBox(height: 8)],
+            AppButton(
+              label: context.t('chat.agreeOrder', {'n': s.number, 'total': money(s.total, lang)}),
+              icon: LucideIcons.check,
+              size: AppButtonSize.lg,
+              expand: true,
+              loading: _confirming,
+              onPressed: canApprove ? _approve : null,
+            ),
+          ],
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -514,12 +561,15 @@ class _InlineSelectionCardState extends ConsumerState<InlineSelectionCard> with 
             needsFix: activeAddrId == null && _address.trim().isNotEmpty && !_typedAddressUsable(s),
             savedAddresses: savedAddresses,
             selectedId: activeAddrId,
-            onSelectSaved: (a) => setState(() {
-              _useManualAddress = false;
-              _selectedAddressId = a.id;
-              _address = a.text;
-              _landmark = a.landmark ?? '';
-            }),
+            onSelectSaved: (a) {
+              setState(() {
+                _useManualAddress = false;
+                _selectedAddressId = a.id;
+                _address = a.text;
+                _landmark = a.landmark ?? '';
+              });
+              _rememberDelivery();
+            },
             onChange: () => _openAddressSheet(confirmAfter: false),
           ),
         ],

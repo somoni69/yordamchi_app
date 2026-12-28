@@ -31,6 +31,7 @@ import '../orders/addition_sheet.dart';
 import '../orders/cancel_order.dart';
 import '../orders/orders_providers.dart';
 import '../orders/repeat_order.dart';
+import 'agree_intent.dart';
 import 'cancel_intent.dart';
 import 'chat_controller.dart';
 import 'chat_widgets.dart';
@@ -166,6 +167,18 @@ List<OrderRef> _cancelRequest(ChatMessage m, List<OrderListItem> orders) {
   if (m.meta?.kind == 'cancel') return m.meta!.orders;
   if (m.meta != null || (m.orderId ?? '').isNotEmpty || !wantsCancel(m.text)) return const [];
   return [for (final o in orders) if (o.status.isCancellable) (id: o.id, number: o.number)];
+}
+
+/// Клиент пишет «да», а заказ ждёт подтверждения. Сайту такие заказы присылает сервер, для приложения узнаём сами:
+/// какие ждут — из «Моих заказов», ссылка — из сообщения «Заказ готов, проверьте».
+List<AgreeRef> _agreeRequest(ChatMessage m, List<ChatMessage> messages, List<OrderListItem> orders) {
+  if (m.meta?.kind == 'agree') return m.meta!.agree;
+  final waiting = [for (final o in orders) if (o.status == OrderStatus.awaitingClient) o];
+  if (waiting.isEmpty || m.meta != null || (m.orderId ?? '').isNotEmpty || !saysYes(m.text, [for (final o in waiting) o.number])) return const [];
+  return [
+    for (final o in waiting)
+      if (messages.where((x) => (x.meta?.isSelection ?? false) && (x.meta!.orderId ?? x.orderId) == o.id).lastOrNull case final x?) (id: o.id, token: x.meta!.token!),
+  ];
 }
 
 /// Лента + композер с быстрыми действиями (написать список, повтор прошлого заказа, помощь с адресом, каталог) и голосовыми.
@@ -493,6 +506,8 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
     final handed = off ? _capitalize(context.t('chat.willAnswer', {'when': chatWhenText(context, work)})) : context.t('chat.handed');
     final asksCancel = lastMine >= 0 ? _cancelRequest(messages[lastMine], ref.watch(myOrdersProvider).value ?? const []) : const <OrderRef>[];
 
+    final agrees = lastMine >= 0 ? _agreeRequest(messages[lastMine], messages, ref.watch(myOrdersProvider).value ?? const []) : const <AgreeRef>[];
+
     // Приоритет: `GET /chat → lastOrder` (только выполненные DELIVERED/CLOSED); фолбэк для старого API/тестов.
     final chatLast = s.lastOrder != null && s.lastOrder!.canRepeat ? s.lastOrder : null;
     final fallbackLast = chatLast == null ? ref.watch(lastOrderProvider).value : null;
@@ -564,6 +579,7 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
                           // кнопка — под последним сообщением: дальше разговор ушёл, и она бы только мешала
                           cancelOrders: idx == lastMine ? [for (final o in asksCancel) if (!cancelled.contains(o.id)) o] : const [],
                           onCancelOrder: _cancelOrder,
+                          agreeOrders: idx == lastMine ? [for (final o in agrees) if (!cancelled.contains(o.id)) o] : const [],
                           deliveryFee: s.deliveryFee,
                           onOpenSelection: (token) => context.push(AppRoutes.selection(token)),
                           onOpenOrder: (id) => context.go(AppRoutes.order(id)),

@@ -27,6 +27,9 @@ class ListsRepo {
 
   // ------------------------------------------------------------------ lists
 
+  /// POST /lists/count — сколько товаров в тексте: «хлеб сахар» — два, это знает только каталог.
+  Future<int> countItems(String text) async => asInt(asMap(await _api.post('/lists/count', body: {'text': text}, anonymous: true))['count']);
+
   /// POST /lists (multipart). Нужен текст или фото. [photos] — пути файлов (XFile.path).
   /// Поля доставки необязательны: если не переданы, сервер берёт данные профиля.
   /// [addToOrderId] — дописать товары к заказу, который ещё не уехал (409 — уже нельзя).

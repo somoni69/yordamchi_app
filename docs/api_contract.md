@@ -166,12 +166,13 @@ No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not lo
 - `GET /orders/open` → `{order: {id, number, token, status, mode, fee} | null}`, `mode`: picking | awaiting | assembling | courier.
 - `POST /lists` and `POST /orders/cart` take `addToOrderId` or `newOrder: true`. For the web a second order without either gives 409 `OPEN_ORDER`; the app is not checked, so it asks itself.
 - `POST /chat/kind` `{text}` → `{list}`: will this text become an order.
+- `POST /lists/count` `{text}` → `{count}` (no auth): items in the list text, for «Отправить · N товаров».
 - `POST /chat/messages/{id}/addition` also takes `action: cancel` (`state: dismissed`).
 - `POST /selections/{token}/extra` `{action: confirm|decline, total}`; 409 `PRICES_CHANGED` with the new `order`.
 - `POST /selections/{token}/confirm` also takes `lat`, `lng`.
 - OrderView: `deliverAt`, `deliverInMin`, `extra {state: picking|sent, sentAt, items, rest, added, total}`; list rows: `deliverAt`, `deliverInMin`, `extra`.
 - OrderView `pickup`: the client took the order themself, no delivery in the total («Самовывоз»).
-- Chat: state `waiting`, `deliveryFee`; meta `kind: extra` (`token`, `sentAt`), `kind: cancel` (`orders`, web only), `byClient`, `orderCancelled`, `event: confirmed`.
+- Chat: state `waiting`, `deliveryFee`; meta `kind: extra` (`token`, `sentAt`), `kind: cancel` (`orders`, web only), `byClient`, `orderCancelled`, `event: confirmed`, `kind: agree` (`orders` with `token`, web only), `event: edited` with `brief: {ru, tg}`, `event: delayed`, `orderDone`.
 
 ## Additions 24.12.2026 (review 8)
 

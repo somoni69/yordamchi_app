@@ -201,7 +201,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                         ref,
                         _query,
                         onSendList: _q.isNotEmpty ? () => context.go(AppRoutes.blankAdd(_q)) : null,
-                        onReset: _filters.narrows ? () => setState(() => _filters = const CatalogFilters()) : null,
+                        onReset: _filters.narrows ? () => setState(() => _filters = CatalogFilters(sort: _filters.sort)) : null,
                       ),
                     ],
                   ),

@@ -29,6 +29,7 @@ import '../orders/addition_sheet.dart';
 import '../orders/orders_providers.dart';
 import 'contact_draft.dart';
 import 'contact_sheet.dart';
+import 'item_count.dart';
 import 'list_draft.dart';
 
 export 'list_draft.dart' show appendDraftLine, kListDraftKey;
@@ -59,6 +60,9 @@ Future<List<String>> _defaultPicker(NotePhotoSource source, int limit) async {
   return xs.map((x) => x.path).toList();
 }
 
+/// Закреплённая «Отправить · 9 товаров»: то же действие, что у кнопки в записке. null — отправлять нечего.
+typedef StickySend = ({String label, bool busy, VoidCallback onTap});
+
 /// «Записка» (бланк заказа): список текстом (строка — позиция), фото и/или голосовое, комментарий.
 /// Черновик ([listDraftProvider]) не пропадает при закрытии шторки или смене вкладки.
 /// При [sendViaChat] отправляется в единый чат; если контакты/адрес ещё не указаны,
@@ -76,7 +80,13 @@ class ListNote extends ConsumerStatefulWidget {
     this.savedAddresses = const [],
     this.fallbackName,
     this.fallbackPhone,
+    this.submitKey,
+    this.sticky,
   });
+
+  /// Ключ кнопки отправки и куда сообщать о закреплённой: экран показывает её, когда обычной не видно ([ActionBarHost]).
+  final GlobalKey? submitKey;
+  final ValueNotifier<StickySend?>? sticky;
 
   /// Подмена выбора фото (тесты).
   final NotePhotoPicker? photoPicker;
@@ -127,6 +137,14 @@ class _ListNoteState extends ConsumerState<ListNote> {
   String? _errorKey;
   String? _lastAppliedAdd;
 
+  int _count = 0;
+  bool _hasText = false;
+  bool _question = false;
+
+  /// На сколько сервер насчитал больше, чем видно по строкам; пока клиент печатает дальше, число не прыгает.
+  int _extra = 0;
+  Timer? _countTimer;
+
   /// Переопределённые получатель/адрес для текущего бланка (если пользователь нажал «Изменить»).
   _BlankDelivery? _deliveryOverride;
 
@@ -150,6 +168,64 @@ class _ListNoteState extends ConsumerState<ListNote> {
     if (initial.isNotEmpty) {
       _text.text = initial;
     }
+    if (widget.sticky != null) {
+      _text.addListener(_recount);
+      _recount();
+    }
+    _countReady = true;
+  }
+
+  String _counted = '';
+
+  void _recount() {
+    final text = _text.text;
+    if (text == _counted) return; // двигали только курсор
+    _counted = text;
+    _countTimer?.cancel();
+    final question = isQuestionLine(text);
+    final unsure = !question && countUnsure(text);
+    if (unsure) _countTimer = Timer(const Duration(milliseconds: 500), () => unawaited(_askCount(text)));
+    _showCount(question: question, unsure: unsure);
+  }
+
+  void _showCount({required bool question, required bool unsure}) {
+    final lines = countLines(_text.text);
+    final count = unsure ? math.max(lines > 0 ? 1 : 0, lines + _extra) : lines;
+    final hasText = _text.text.trim().isNotEmpty;
+    if (count == _count && question == _question && hasText == _hasText) return;
+    void apply() {
+      _count = count;
+      _question = question;
+      _hasText = hasText;
+    }
+
+    // при открытии экрана build ещё впереди
+    _countReady ? setState(apply) : apply();
+  }
+
+  bool _countReady = false;
+
+  Future<void> _askCount(String text) async {
+    try {
+      final n = await ref.read(listsRepoProvider).countItems(text);
+      if (!mounted || _text.text != text) return;
+      _extra = n - countLines(text);
+      _showCount(question: false, unsure: true);
+    } catch (_) {
+      // нет связи — остаётся счёт по строкам
+    }
+  }
+
+  void _shareSticky() {
+    final sticky = widget.sticky;
+    if (sticky == null) return;
+    final has = _hasText || _photos.isNotEmpty || _recording || _rec != null;
+    final label = !_question && _count > 0 ? context.t('note.sendCount', {'count': _count}) : context.t('start.send');
+    final next = has ? (label: label, busy: _busy, onTap: _submit) : null;
+    if (sticky.value == next) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) sticky.value = next;
+    });
   }
 
   @override
@@ -179,6 +255,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
   @override
   void dispose() {
     _recordTimer?.cancel();
+    _countTimer?.cancel();
     _dropRec();
     _text.dispose();
     _comment.dispose();
@@ -537,6 +614,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
       if (next != _text.text) _showText(next);
     });
     final repeatOf = ref.watch(listDraftProvider.select((d) => d.repeatOf));
+    _shareSticky();
     final noteStyle = AppText.text(size: _fontSize, color: AppColors.ink, height: _line / _fontSize);
     return Padding(
       padding: const EdgeInsets.only(top: 14),
@@ -611,6 +689,8 @@ class _ListNoteState extends ConsumerState<ListNote> {
                         style: noteStyle,
                         strutStyle: StrutStyle(fontSize: _fontSize, height: _line / _fontSize, forceStrutHeight: true),
                         cursorColor: AppColors.lapis,
+                        // строку, которую печатают, не закрывают ни меню, ни закреплённая «Отправить»
+                        scrollPadding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom + (widget.sticky == null ? 0 : kActionBarHeight)),
                         onChanged: (v) {
                           _persistDraft(v);
                           if (_errorKey != null) setState(() => _errorKey = null);
@@ -757,14 +837,17 @@ class _ListNoteState extends ConsumerState<ListNote> {
                         },
                       ),
                       const SizedBox(height: 10),
-                      AppButton(
-                        key: const ValueKey('list-note-submit'),
-                        label: widget.submitLabel ?? context.t('note.submit'),
-                        icon: LucideIcons.sendHorizontal,
-                        size: AppButtonSize.lg,
-                        expand: true,
-                        loading: _busy,
-                        onPressed: _submit,
+                      KeyedSubtree(
+                        key: widget.submitKey,
+                        child: AppButton(
+                          key: const ValueKey('list-note-submit'),
+                          label: widget.submitLabel ?? context.t('note.submit'),
+                          icon: LucideIcons.sendHorizontal,
+                          size: AppButtonSize.lg,
+                          expand: true,
+                          loading: _busy,
+                          onPressed: _submit,
+                        ),
                       ),
                       if (widget.showCommentButton && !_showComment) ...[
                         const SizedBox(height: 6),

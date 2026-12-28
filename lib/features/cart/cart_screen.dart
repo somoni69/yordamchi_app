@@ -50,7 +50,12 @@ class CartScreen extends ConsumerStatefulWidget {
 }
 
 class _CartScreenState extends ConsumerState<CartScreen> {
-  final _formKey = GlobalKey();
+  final _nameKey = GlobalKey();
+  final _phoneKey = GlobalKey();
+  final _addressKey = GlobalKey();
+  final _submitKey = GlobalKey();
+  final _nameFocus = FocusNode();
+  final _phoneFocus = FocusNode();
   final _name = TextEditingController();
   final _phone = TextEditingController(text: '+992 ');
   final _comment = TextEditingController();
@@ -92,6 +97,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _nameFocus.dispose();
+    _phoneFocus.dispose();
     _name.dispose();
     _phone.dispose();
     _comment.dispose();
@@ -182,7 +189,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     if (!mounted) return;
     if (!_validate()) {
       showToast(context, context.t('app.flow.selection.checkForm'), tone: ToastTone.error);
-      final ctx = _formKey.currentContext;
+      // к первому полю с ошибкой, курсор сразу в нём
+      final (key, focus) = _errors.containsKey('name')
+          ? (_nameKey, _nameFocus)
+          : (_errors.containsKey('phone') ? (_phoneKey, _phoneFocus) : (_addressKey, null));
+      focus?.requestFocus();
+      final ctx = key.currentContext;
       if (ctx != null && ctx.mounted) {
         Scrollable.ensureVisible(ctx, duration: AppMotion.slow, curve: AppMotion.curve, alignment: 0.05);
       }
@@ -326,38 +338,50 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 ),
               ),
             )
-          : RefreshIndicator(
-              onRefresh: () => _refreshPrices(),
-              color: AppColors.lapis,
-              child: SingleChildScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 32 + MediaQuery.paddingOf(context).bottom),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (groups.length > 1)
-                      for (var gi = 0; gi < groups.length; gi++) ...[
-                        if (gi > 0) const SizedBox(height: 16),
-                        SectionHeading(
-                          iconKey: groups[gi].section?.icon,
-                          name: groups[gi].section?.name ?? context.t('section.other'),
-                        ),
-                        const SizedBox(height: 10),
-                        for (final l in groups[gi].items) ...[
+          : ActionBarHost(
+              target: _submitKey,
+              bar: _CheckoutBar(
+                total: roundMoney(cartTotal(lines) + (hasRegular ? deliveryFee ?? 0 : 0)),
+                hasTruck: hasTruck,
+                busy: _busy,
+                onSubmit: _submit,
+              ),
+              child: RefreshIndicator(
+                onRefresh: () => _refreshPrices(),
+                color: AppColors.lapis,
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 32 + MediaQuery.paddingOf(context).bottom),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (groups.length > 1)
+                        for (var gi = 0; gi < groups.length; gi++) ...[
+                          if (gi > 0) const SizedBox(height: 16),
+                          SectionHeading(
+                            iconKey: groups[gi].section?.icon,
+                            name: groups[gi].section?.name ?? context.t('section.other'),
+                          ),
+                          const SizedBox(height: 10),
+                          for (final l in groups[gi].items) ...[
+                            CartLineTile(key: ValueKey(l.product.id), line: l, enabled: !_busy),
+                            const SizedBox(height: 10),
+                          ],
+                        ]
+                      else
+                        for (final l in lines) ...[
                           CartLineTile(key: ValueKey(l.product.id), line: l, enabled: !_busy),
                           const SizedBox(height: 10),
                         ],
-                      ]
-                    else
-                      for (final l in lines) ...[
-                        CartLineTile(key: ValueKey(l.product.id), line: l, enabled: !_busy),
-                        const SizedBox(height: 10),
-                      ],
-                    const SizedBox(height: 6),
-                    KeyedSubtree(
-                      key: _formKey,
-                      child: _SummaryAndCheckout(
+                      const SizedBox(height: 6),
+                      _SummaryAndCheckout(
+                        nameKey: _nameKey,
+                        phoneKey: _phoneKey,
+                        addressKey: _addressKey,
+                        submitKey: _submitKey,
+                        nameFocus: _nameFocus,
+                        phoneFocus: _phoneFocus,
                         lines: lines,
                         lang: lang,
                         deliveryFee: hasRegular ? deliveryFee : null,
@@ -387,8 +411,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                         },
                         onSubmit: _submit,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -396,8 +420,55 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   }
 }
 
+/// Закреплённая полоса корзины: «Итого» и «Оформить», пока обычной кнопки не видно.
+class _CheckoutBar extends StatelessWidget {
+  const _CheckoutBar({required this.total, required this.hasTruck, required this.busy, required this.onSubmit});
+
+  final double total;
+  final bool hasTruck;
+  final bool busy;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.t(hasTruck ? 'cart.totalNoTruck' : 'cart.total'), maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.caption),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(money(total, context.lang.code), style: tabular(AppText.display(size: 20, weight: FontWeight.w700))),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: AppButton(
+          key: const ValueKey('sticky-checkout'),
+          label: context.t('cart.submitShort'),
+          size: AppButtonSize.lg,
+          expand: true,
+          loading: busy,
+          onPressed: onSubmit,
+        ),
+      ),
+    ],
+  );
+}
+
 class _SummaryAndCheckout extends StatelessWidget {
   const _SummaryAndCheckout({
+    required this.nameKey,
+    required this.phoneKey,
+    required this.addressKey,
+    required this.submitKey,
+    required this.nameFocus,
+    required this.phoneFocus,
     required this.lines,
     required this.lang,
     required this.deliveryFee,
@@ -416,6 +487,12 @@ class _SummaryAndCheckout extends StatelessWidget {
     required this.onSubmit,
   });
 
+  final GlobalKey nameKey;
+  final GlobalKey phoneKey;
+  final GlobalKey addressKey;
+  final GlobalKey submitKey;
+  final FocusNode nameFocus;
+  final FocusNode phoneFocus;
   final List<CartLine> lines;
   final String lang;
   final double? deliveryFee;
@@ -470,6 +547,8 @@ class _SummaryAndCheckout extends StatelessWidget {
           Text(context.t('cart.checkoutTitle'), style: AppText.sectionTitle),
           const SizedBox(height: 12),
           AppTextField(
+            key: nameKey,
+            focusNode: nameFocus,
             controller: name,
             label: context.t('cart.name'),
             error: errors['name'],
@@ -482,6 +561,8 @@ class _SummaryAndCheckout extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           AppTextField(
+            key: phoneKey,
+            focusNode: phoneFocus,
             controller: phone,
             label: context.t('cart.phone'),
             error: errors['phone'],
@@ -495,6 +576,7 @@ class _SummaryAndCheckout extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           AddressChoice(
+            key: addressKey,
             saved: addresses,
             selectedId: selectedAddressId,
             onSelect: onSelectAddress,
@@ -517,6 +599,7 @@ class _SummaryAndCheckout extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           AppButton(
+            key: submitKey,
             label: context.t('cart.submit'),
             icon: LucideIcons.sendHorizontal,
             size: AppButtonSize.lg,

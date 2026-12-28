@@ -459,8 +459,10 @@ class _SettingsSheetBodyState extends ConsumerState<SettingsSheetBody> {
     try {
       final repo = ref.read(profileRepoProvider);
       if (key == 'notifyStatus') {
-        if (value) await ref.read(pushServiceProvider).requestPermission();
+        final push = ref.read(pushServiceProvider);
+        final denied = value && !await push.requestPermission() && await push.isDenied();
         await repo.update(notifyStatus: value);
+        if (denied && mounted) showToast(context, context.t('app.account.pushDenied'), duration: const Duration(seconds: 15));
       } else {
         await repo.update(notifyPromos: value);
       }

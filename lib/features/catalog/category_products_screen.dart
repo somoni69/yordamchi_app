@@ -109,7 +109,7 @@ class _CategoryProductsScreenState extends ConsumerState<CategoryProductsScreen>
                 ),
               ),
             ),
-            ...pagedProductSlivers(context, ref, _query, onReset: _filters.narrows ? () => setState(() => _filters = const CatalogFilters()) : null),
+            ...pagedProductSlivers(context, ref, _query, onReset: _filters.narrows ? () => setState(() => _filters = CatalogFilters(sort: _filters.sort)) : null),
           ],
         ),
       ),

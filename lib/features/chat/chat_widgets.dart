@@ -30,6 +30,7 @@ class ChatBubble extends StatelessWidget {
     this.note,
     this.cancelOrders = const [],
     this.onCancelOrder,
+    this.agreeOrders = const [],
     this.deliveryFee,
     this.onOpenImage,
   });
@@ -66,6 +67,9 @@ class ChatBubble extends StatelessWidget {
   final List<OrderRef> cancelOrders;
   final ValueChanged<OrderRef>? onCancelOrder;
 
+  /// Клиент написал «да»: «Подтвердить заказ №… · сумма» на каждый заказ, который ждёт подтверждения.
+  final List<AgreeRef> agreeOrders;
+
   /// Цена ещё одной доставки — для вопроса «добавить или новый».
   final double? deliveryFee;
 
@@ -96,14 +100,17 @@ class ChatBubble extends StatelessWidget {
     var text = requestId != null && rawText != null ? rawText.replaceFirst(RegExp(r'\s*\S+:\s*https?://\S+\s*$'), '').trim() : rawText;
     if (faded) {
       // «Ответим за 15 минут» и «привезём к 17:30» у отменённого заказа — уже неправда: остаётся только, что это было.
-      final key = switch (m.meta?.event) {
-        'accepted' => 'chat.listAccepted',
-        'added' => 'addition.added',
-        'confirmed' => 'order.confirmedLine',
-        _ => null,
+      final n = {'n': m.meta?.number ?? ''};
+      text = switch (m.meta?.event) {
+        'accepted' => context.t('chat.listAccepted', n),
+        'added' => context.t('addition.added', n),
+        'confirmed' => context.t('order.confirmedLine', n),
+        'edited' => m.meta!.brief[context.lang.code] ?? _withoutSum(text),
+        _ => text,
       };
-      if (key != null) text = context.t(key, {'n': m.meta?.number ?? ''});
     }
+    // «Сообщим новое время» — неправда и у отменённого заказа, и у доставленного.
+    if (!mine && m.meta?.event == 'delayed' && (cancelled || m.meta!.orderDone)) text = context.t('chat.wasDelayed');
 
     final content = <Widget>[
       if (!mine) _AuthorLabel(message: m),
@@ -241,10 +248,21 @@ class ChatBubble extends StatelessWidget {
               ),
             ),
           ),
+        for (final o in agreeOrders)
+          ConstrainedBox(
+            constraints: wide,
+            child: InlineSelectionCard(key: ValueKey('chat-agree-${o.id}'), meta: ChatMeta(kind: 'selection', token: o.token, orderId: o.id), agreeOnly: true),
+          ),
       ],
     );
     return faded ? Opacity(opacity: 0.6, child: column) : column;
   }
+}
+
+/// Последняя фраза правки — новая сумма: у отменённого заказа она уже ничего не значит.
+String? _withoutSum(String? text) {
+  final short = text?.replaceFirst(RegExp(r'\s*(Новая сумма|Сумма прежняя|Маблағи нав|Маблағ ҳамон аст)[\s\S]*$'), '');
+  return (short ?? '').isEmpty ? text : short;
 }
 
 /// «Вы отменили заказ №…» — строка по центру со ссылкой на заказ.
