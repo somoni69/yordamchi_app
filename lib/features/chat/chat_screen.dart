@@ -205,6 +205,9 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
   bool _busy = false;
   bool _repeating = false;
   bool _recording = false;
+
+  /// Микрофон включается: второе нажатие не начинает вторую запись
+  bool _startingVoice = false;
   bool _voiceHint = false;
   int _recordSeconds = 0;
   Timer? _recordTimer;
@@ -399,12 +402,14 @@ class _ChatBodyState extends ConsumerState<_ChatBody> with LiveRefresh {
   Future<void> _cancelOrder(OrderRef o) => cancelOrderWithConfirm(context, ref, id: o.id, number: o.number);
 
   Future<void> _startVoice() async {
-    if (_busy || _recording) return;
+    if (_busy || _recording || _startingVoice) return;
+    _startingVoice = true;
     _hideVoiceHint();
     FocusScope.of(context).unfocus();
     // Паузим воспроизведение других голосовых перед записью.
     unawaited(ref.read(voicePlayerProvider.notifier).stop());
     final status = await ref.read(voiceRecorderProvider).start();
+    _startingVoice = false;
     if (!mounted) return;
     if (status == VoiceStartStatus.denied) {
       showToast(context, context.t('app.account.chat.voiceDenied'), tone: ToastTone.error);

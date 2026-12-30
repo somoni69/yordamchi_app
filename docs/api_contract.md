@@ -167,6 +167,7 @@ No payments API, no pickup, flat deliveryFee only, no SSE, no /v1, errors not lo
 - `POST /lists` and `POST /orders/cart` take `addToOrderId` or `newOrder: true`. For the web a second order without either gives 409 `OPEN_ORDER`; the app is not checked, so it asks itself.
 - `POST /chat/kind` `{text}` → `{list}`: will this text become an order.
 - `POST /lists/count` `{text}` → `{count, message}` (no auth): items in the list text, for «Отправить · N товаров»; `message: true` — only a refusal («молоко 2 не надо»), send it to the chat instead of `POST /lists`.
+- Goods sold by weight, a number without a unit (15th review): before the item («3 лимона», «се лимон») — pieces, `qtyUnclear: true`, the app shows «Оператор уточнит количество»; after it («картошка 3») — kilograms. Words before a colon («на плов: рис 2 кг») are not an item; «сахар 1 кг, только не коричневый» is one item, the wish goes to `listComment`.
 - `POST /selections/{token}/ask` `{text}` (2–100) → OrderView: ask the operator to find a product, `AWAITING_CLIENT` → `PICKING`.
 - `POST /chat/messages/{id}/addition` also takes `action: cancel` (`state: dismissed`).
 - `POST /selections/{token}/extra` `{action: confirm|decline, total}`; 409 `PRICES_CHANGED` with the new `order`.

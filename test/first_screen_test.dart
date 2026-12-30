@@ -136,7 +136,7 @@ void main() {
     // Отправляем снова и заполняем только телефон и имя — вопрос уходит в чат, не в POST /lists.
     await tester.tap(find.byKey(const ValueKey('list-note-submit')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 400)); // шторка на месте: пока выезжает, нажатия не считаются
     await tester.enterText(find.byKey(const ValueKey('contact-phone')), '901234567');
     await tester.enterText(find.byKey(const ValueKey('contact-name')), 'Али');
     await tester.tap(find.byKey(const ValueKey('contact-submit')));

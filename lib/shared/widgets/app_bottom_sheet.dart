@@ -30,15 +30,61 @@ Future<T?> showAppBottomSheet<T>(
     backgroundColor: Colors.transparent,
     barrierColor: AppColors.scrim,
     elevation: 0,
-    builder: (ctx) => AppBottomSheet(
-      title: title,
-      titleBuilder: titleBuilder,
-      description: description,
-      showClose: showClose && isDismissible,
-      scrollable: scrollable,
-      padding: padding,
-      child: Builder(builder: builder),
+    builder: (ctx) => _IgnoreSecondTap(
+      child: AppBottomSheet(
+        title: title,
+        titleBuilder: titleBuilder,
+        description: description,
+        showClose: showClose && isDismissible,
+        scrollable: scrollable,
+        padding: padding,
+        child: Builder(builder: builder),
+      ),
     ),
+  );
+}
+
+/// Кнопку нажали дважды подряд: второе нажатие попадает уже по шторке, которая только выезжает, — закрывает её
+/// или жмёт её кнопку. Пока шторка не встала на место, нажатия не замечаем.
+class _IgnoreSecondTap extends StatefulWidget {
+  const _IgnoreSecondTap({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_IgnoreSecondTap> createState() => _IgnoreSecondTapState();
+}
+
+class _IgnoreSecondTapState extends State<_IgnoreSecondTap> {
+  Animation<double>? _animation;
+  bool _opening = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == _animation) return;
+    _animation?.removeStatusListener(_onStatus);
+    _animation = animation?..addStatusListener(_onStatus);
+    _opening = animation?.status == AnimationStatus.forward;
+  }
+
+  void _onStatus(AnimationStatus status) {
+    final opening = status == AnimationStatus.forward;
+    if (opening != _opening) setState(() => _opening = opening);
+  }
+
+  @override
+  void dispose() {
+    _animation?.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  // PopScope — для нажатия по затемнению: оно закрывает шторку через maybePop
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !_opening,
+    child: AbsorbPointer(absorbing: _opening, child: widget.child),
   );
 }
 

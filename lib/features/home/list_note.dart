@@ -129,6 +129,12 @@ class _ListNoteState extends ConsumerState<ListNote> {
   bool _showComment = false;
   bool _busy = false;
   bool _recording = false;
+
+  /// Микрофон включается: второе нажатие «Голосом» не начинает вторую запись
+  bool _startingVoice = false;
+
+  /// «Отправить» уже нажали: второе нажатие не начинает отправку заново
+  bool _submitting = false;
   int _recordSeconds = 0;
 
   /// Готовая запись (файл, секунды): ждёт «Отправить» и не теряется, если закрыли шторку или пропала связь.
@@ -265,11 +271,13 @@ class _ListNoteState extends ConsumerState<ListNote> {
   }
 
   Future<void> _startVoice() async {
-    if (_busy || _recording || _rec != null) return;
+    if (_busy || _submitting || _startingVoice || _recording || _rec != null) return;
+    setState(() => _startingVoice = true);
     FocusScope.of(context).unfocus();
     unawaited(ref.read(voicePlayerProvider.notifier).stop());
     final status = await ref.read(voiceRecorderProvider).start();
     if (!mounted) return;
+    setState(() => _startingVoice = false);
     if (status == VoiceStartStatus.denied) {
       showToast(context, context.t('app.account.chat.voiceDenied'), tone: ToastTone.error);
       return;
@@ -436,7 +444,16 @@ class _ListNoteState extends ConsumerState<ListNote> {
   }
 
   Future<void> _submit() async {
-    if (_busy) return;
+    if (_busy || _submitting || _startingVoice) return;
+    _submitting = true;
+    try {
+      await _send();
+    } finally {
+      _submitting = false;
+    }
+  }
+
+  Future<void> _send() async {
     final rec = _recording ? await _stopVoice(toastOnShort: false) : _rec;
     if (!mounted) return;
     if (rec != null) unawaited(ref.read(voicePlayerProvider.notifier).stop());
@@ -832,6 +849,7 @@ class _ListNoteState extends ConsumerState<ListNote> {
                             variant: AppButtonVariant.outline,
                             size: AppButtonSize.md,
                             expand: true,
+                            loading: _startingVoice,
                             onPressed: _busy || _recording || _rec != null ? null : _startVoice,
                           );
                           final scale = MediaQuery.textScalerOf(context).scale(1);
